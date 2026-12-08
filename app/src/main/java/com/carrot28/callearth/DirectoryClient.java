@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,12 +36,7 @@ final class DirectoryClient {
     }
 
     Result load() throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(DIRECTORY_URL).openConnection();
-        connection.setRequestMethod("GET");
-        connection.setConnectTimeout(12_000);
-        connection.setReadTimeout(12_000);
-        connection.setRequestProperty("Accept", "application/json");
-        connection.setRequestProperty("User-Agent", "CallEarth-Android/1.0");
+        HttpURLConnection connection = open(DIRECTORY_URL + "?action=list");
         int status = connection.getResponseCode();
         InputStream stream = status >= 200 && status < 400 ? connection.getInputStream() : connection.getErrorStream();
         String body = read(stream);
@@ -55,6 +51,37 @@ final class DirectoryClient {
         List<User> users = contentType.contains("json") || body.trim().startsWith("[") || body.trim().startsWith("{")
                 ? parseJson(body) : parseHtmlTable(body);
         return new Result(users, false);
+    }
+
+    UserDetail loadDetail(long userId) throws IOException {
+        if (userId <= 0) throw new IOException("Invalid user id");
+        String url = DIRECTORY_URL + "?action=detail&id="
+                + URLEncoder.encode(String.valueOf(userId), StandardCharsets.UTF_8.name());
+        HttpURLConnection connection = open(url);
+        int status = connection.getResponseCode();
+        InputStream stream = status >= 200 && status < 400 ? connection.getInputStream() : connection.getErrorStream();
+        String body = read(stream);
+        connection.disconnect();
+        if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+        try {
+            JSONObject root = new JSONObject(body);
+            if (!root.optBoolean("ok", false)) throw new IOException("Invalid detail response");
+            JSONObject user = root.optJSONObject("user");
+            if (user == null) throw new IOException("Missing user detail");
+            return UserDetail.fromJson(userId, user);
+        } catch (org.json.JSONException invalidJson) {
+            throw new IOException("Invalid detail JSON", invalidJson);
+        }
+    }
+
+    private static HttpURLConnection open(String url) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(12_000);
+        connection.setReadTimeout(12_000);
+        connection.setRequestProperty("Accept", "application/json");
+        connection.setRequestProperty("User-Agent", "CallEarth-Android/1.0");
+        return connection;
     }
 
     private static String read(InputStream stream) throws IOException {
@@ -87,10 +114,11 @@ final class DirectoryClient {
             for (int i = 0; i < items.length(); i++) {
                 JSONObject item = items.optJSONObject(i);
                 if (item == null) continue;
+                long id = item.optLong("id", 0);
                 String name = first(item, "name", "full_name", "display_name", "username");
                 String phone = first(item, "phone", "phone_number", "mobile", "tel");
                 String country = first(item, "country", "country_name", "location");
-                if (!name.isEmpty() || !phone.isEmpty()) users.add(new User(name, phone, country));
+                if (id > 0 && (!name.isEmpty() || !phone.isEmpty())) users.add(new User(id, name, phone, country));
             }
         } catch (Exception ignored) {
             // Invalid JSON is treated as an empty response; the UI remains truthful.
@@ -117,7 +145,7 @@ final class DirectoryClient {
             String name = cells.get(0);
             String phone = findPhone(cells);
             String country = cells.size() > 2 ? cells.get(cells.size() - 1) : "";
-            if (!name.isEmpty() && !phone.isEmpty()) users.add(new User(name, phone, country));
+            if (!name.isEmpty() && !phone.isEmpty()) users.add(new User(0, name, phone, country));
         }
         return users;
     }

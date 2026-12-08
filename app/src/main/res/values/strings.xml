@@ -24,6 +24,15 @@
     <string name="privacy_description">Phone numbers are loaded only when needed and are not stored by this app.</string>
     <string name="version">Version 1.0.0</string>
     <string name="dial_person">Dial %1$s</string>
+    <string name="user_details">Contact details</string>
+    <string name="back_to_directory">Back to directory</string>
+    <string name="loading_user_detail">Loading full contact details…</string>
+    <string name="refreshing_user_detail">Refreshing details…</string>
+    <string name="cached_user_detail">Loaded from 24-hour cache</string>
+    <string name="stale_user_detail">Showing saved details. Refresh failed; try again later.</string>
+    <string name="detail_error">Could not load this contact’s details.</string>
+    <string name="missing_user_id">This contact cannot be opened because its ID is missing.</string>
+    <string name="not_available">—</string>
     <string name="phone_number">Phone number</string>
     <string name="delete_digit">Delete digit</string>
     <string name="place_call">Place call</string>

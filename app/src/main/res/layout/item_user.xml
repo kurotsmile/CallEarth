@@ -14,5 +14,5 @@
     </LinearLayout>
     <ImageButton android:id="@+id/dial" android:layout_width="48dp" android:layout_height="48dp"
         android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/call"
-        android:src="@android:drawable/ic_menu_call" android:tint="@color/navy" />
+        android:focusable="false" android:src="@android:drawable/ic_menu_call" android:tint="@color/navy" />
 </LinearLayout>

@@ -19,12 +19,17 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ListView;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_DEFAULT_DIALER = 1001;
@@ -36,6 +41,8 @@ public final class MainActivity extends Activity {
     private UserAdapter userAdapter;
     private View directoryView;
     private boolean directoryLoaded;
+    private UserDetailCache detailCache;
+    private long activeDetailUserId = -1;
     private String pendingDialNumber;
     private String pendingCallNumber;
 
@@ -46,6 +53,7 @@ public final class MainActivity extends Activity {
         navDirectory = findViewById(R.id.nav_directory);
         navCall = findViewById(R.id.nav_call);
         navMenu = findViewById(R.id.nav_menu);
+        detailCache = new UserDetailCache(this);
         navDirectory.setOnClickListener(v -> showDirectory());
         navCall.setOnClickListener(v -> showCall(null));
         navMenu.setOnClickListener(v -> showMenu());
@@ -62,6 +70,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showDirectory() {
+        activeDetailUserId = -1;
         select(navDirectory);
         if (directoryView == null) setupDirectory();
         swap(directoryView);
@@ -73,6 +82,7 @@ public final class MainActivity extends Activity {
         userAdapter = new UserAdapter(this, user -> openSystemDialer(user.phone));
         ListView list = directoryView.findViewById(R.id.user_list);
         list.setAdapter(userAdapter);
+        list.setOnItemClickListener((parent, row, position, id) -> showUserDetail(userAdapter.getItem(position)));
         EditText search = directoryView.findViewById(R.id.search);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -119,6 +129,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showCall(String initialNumber) {
+        activeDetailUserId = -1;
         select(navCall);
         View view = LayoutInflater.from(this).inflate(R.layout.view_call, content, false);
         EditText phone = view.findViewById(R.id.phone_input);
@@ -290,6 +301,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showMenu() {
+        activeDetailUserId = -1;
         select(navMenu);
         swap(LayoutInflater.from(this).inflate(R.layout.view_menu, content, false));
     }
@@ -297,6 +309,153 @@ public final class MainActivity extends Activity {
     private void swap(View view) {
         content.removeAllViews();
         content.addView(view);
+    }
+
+    private void showUserDetail(User user) {
+        if (user.id <= 0) {
+            Toast.makeText(this, R.string.missing_user_id, Toast.LENGTH_LONG).show();
+            return;
+        }
+        activeDetailUserId = user.id;
+        select(navDirectory);
+        View view = LayoutInflater.from(this).inflate(R.layout.view_user_detail, content, false);
+        view.setTag(user.id);
+        ((TextView) view.findViewById(R.id.detail_name)).setText(user.name);
+        ((TextView) view.findViewById(R.id.detail_phone)).setText(user.phone);
+        view.findViewById(R.id.detail_back).setOnClickListener(v -> showDirectory());
+        View call = view.findViewById(R.id.detail_call);
+        call.setVisibility(user.phone.isEmpty() ? View.GONE : View.VISIBLE);
+        call.setOnClickListener(v -> openSystemDialer(user.phone));
+        view.findViewById(R.id.detail_retry).setOnClickListener(v -> loadUserDetail(view, user, null));
+        swap(view);
+
+        UserDetailCache.Entry cached = detailCache.get(user.id);
+        if (cached != null) {
+            renderUserDetail(view, cached.detail);
+            if (cached.isFresh(System.currentTimeMillis())) {
+                showDetailStatus(view, getString(R.string.cached_user_detail), false, false, false);
+                return;
+            }
+            showDetailStatus(view, getString(R.string.refreshing_user_detail), true, false, false);
+        }
+        loadUserDetail(view, user, cached);
+    }
+
+    private void loadUserDetail(View view, User user, UserDetailCache.Entry fallback) {
+        if (fallback == null) showDetailStatus(view, getString(R.string.loading_user_detail), true, false, false);
+        executor.execute(() -> {
+            try {
+                UserDetail detail = new DirectoryClient().loadDetail(user.id);
+                detailCache.put(detail);
+                runOnUiThread(() -> {
+                    if (!isCurrentDetail(view, user.id)) return;
+                    renderUserDetail(view, detail);
+                    showDetailStatus(view, "", false, false, false);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!isCurrentDetail(view, user.id)) return;
+                    if (fallback != null) {
+                        showDetailStatus(view, getString(R.string.stale_user_detail), false, false, false);
+                    } else {
+                        showDetailStatus(view, "", false, true, true);
+                    }
+                });
+            }
+        });
+    }
+
+    private boolean isCurrentDetail(View view, long userId) {
+        return !isFinishing() && activeDetailUserId == userId && view.getParent() == content;
+    }
+
+    private void renderUserDetail(View view, UserDetail detail) {
+        String name = detail.value("name");
+        String phone = detail.value("phone");
+        if (!name.isEmpty()) ((TextView) view.findViewById(R.id.detail_name)).setText(name);
+        if (!phone.isEmpty()) {
+            ((TextView) view.findViewById(R.id.detail_phone)).setText(phone);
+            View call = view.findViewById(R.id.detail_call);
+            call.setVisibility(View.VISIBLE);
+            call.setOnClickListener(v -> openSystemDialer(phone));
+        }
+
+        LinearLayout fields = view.findViewById(R.id.detail_fields);
+        fields.removeAllViews();
+        String[] preferred = {"id", "name", "phone", "email", "address", "birthday", "sex", "lang", "type", "role", "status_share", "avatar", "created_at"};
+        Set<String> rendered = new HashSet<>();
+        for (String key : preferred) {
+            if (detail.fields.containsKey(key)) {
+                addDetailField(fields, key, detail.fields.get(key));
+                rendered.add(key);
+            }
+        }
+        for (Map.Entry<String, String> entry : detail.fields.entrySet()) {
+            String key = entry.getKey();
+            if (!rendered.contains(key) && !key.toLowerCase(Locale.ROOT).contains("password")) {
+                addDetailField(fields, key, entry.getValue());
+            }
+        }
+    }
+
+    private void addDetailField(LinearLayout parent, String key, String rawValue) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, dp(12), 0, dp(12));
+        TextView label = new TextView(this);
+        label.setText(fieldLabel(key));
+        label.setTextColor(getColor(R.color.text_secondary));
+        label.setTextSize(12);
+        TextView value = new TextView(this);
+        value.setText(rawValue == null || rawValue.trim().isEmpty() ? getString(R.string.not_available) : rawValue);
+        value.setTextColor(getColor(R.color.text_primary));
+        value.setTextSize(16);
+        value.setTextIsSelectable(true);
+        value.setPadding(0, dp(3), 0, 0);
+        row.addView(label);
+        row.addView(value);
+        parent.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private String fieldLabel(String key) {
+        switch (key) {
+            case "id": return "ID";
+            case "name": return "Name";
+            case "phone": return "Phone";
+            case "email": return "Email";
+            case "address": return "Address";
+            case "birthday": return "Birthday";
+            case "sex": return "Gender";
+            case "lang": return "Language / country";
+            case "type": return "Type";
+            case "role": return "Role";
+            case "status_share": return "Sharing status";
+            case "avatar": return "Avatar";
+            case "created_at": return "Created at";
+            default:
+                String spaced = key.replace('_', ' ').trim();
+                return spaced.isEmpty() ? key : Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1);
+        }
+    }
+
+    private void showDetailStatus(View view, String status, boolean loading, boolean error, boolean retry) {
+        ((ProgressBar) view.findViewById(R.id.detail_progress)).setVisibility(loading ? View.VISIBLE : View.GONE);
+        TextView statusView = view.findViewById(R.id.detail_status);
+        statusView.setText(status);
+        statusView.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
+        view.findViewById(R.id.detail_error_message).setVisibility(error ? View.VISIBLE : View.GONE);
+        view.findViewById(R.id.detail_retry).setVisibility(retry ? View.VISIBLE : View.GONE);
+        boolean hasMessage = loading || error || retry || !status.isEmpty();
+        view.findViewById(R.id.detail_loading_panel).setVisibility(hasMessage ? View.VISIBLE : View.GONE);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    @Override public void onBackPressed() {
+        if (activeDetailUserId > 0) showDirectory();
+        else super.onBackPressed();
     }
 
     private void select(Button selected) {

@@ -12,6 +12,8 @@
 - The primary tabs are `Phone directory`, `Call`, and `Menu`.
 - The directory source is the JSON endpoint `https://admin.carrot28.com/api_CallEarth.php`, implemented at `/Volumes/htdocs/CarrotAdmin/api_CallEarth.php`.
 - When the CallEarth contact/user response changes, update and verify both the Android client and the CarrotAdmin endpoint. Do not point the app back to the authenticated admin HTML page or hard-code usernames, passwords, cookies, API keys, or personal data.
+- Keep the API split into `?action=list` and `?action=detail&id=<user_id>`. The list response must stay minimal (`id`, `name`, `phone`, and `country`) for fast directory loading. Detail may follow the current `users` schema, but the server and Android client must always remove any field whose name contains `password`.
+- Cache only successfully loaded detail responses on-device. A detail cache entry is fresh for 24 hours; opening an expired entry must refresh it from the API. Never let a failed or malformed response replace a valid cached entry.
 - Use `ACTION_DIAL` by default so the user confirms calls in the system dialer. Do not switch to direct calling or request `CALL_PHONE` unless explicitly requested.
 - Treat contact records and phone numbers as sensitive personal data: do not log, cache, or transmit them outside the configured source without an explicit requirement.
 
