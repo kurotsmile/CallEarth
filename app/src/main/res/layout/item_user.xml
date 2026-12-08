@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="76dp"
+    android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="4dp" android:paddingEnd="4dp">
+    <TextView android:id="@+id/avatar" android:layout_width="46dp" android:layout_height="46dp"
+        android:background="@drawable/bg_avatar" android:gravity="center" android:textColor="@color/navy"
+        android:textSize="18sp" android:textStyle="bold" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:layout_marginStart="14dp" android:orientation="vertical">
+        <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/text_primary" android:textSize="16sp" android:textStyle="bold" />
+        <TextView android:id="@+id/phone" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="3dp" android:textColor="@color/text_secondary" android:textSize="14sp" />
+    </LinearLayout>
+    <ImageButton android:id="@+id/dial" android:layout_width="48dp" android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/call"
+        android:src="@android:drawable/ic_menu_call" android:tint="@color/navy" />
+</LinearLayout>

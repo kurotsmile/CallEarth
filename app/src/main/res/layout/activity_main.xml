@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/background">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:background="@drawable/bg_header"
+        android:paddingStart="24dp" android:paddingTop="24dp" android:paddingEnd="24dp" android:paddingBottom="20dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/app_name" android:textColor="@color/surface" android:textSize="28sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="2dp" android:text="@string/tagline" android:textColor="@color/cyan" android:textSize="14sp" />
+    </LinearLayout>
+
+    <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="72dp"
+        android:orientation="horizontal" android:background="@color/surface" android:baselineAligned="false"
+        android:elevation="12dp" android:paddingTop="4dp" android:paddingBottom="4dp">
+        <Button android:id="@+id/nav_directory" style="?android:attr/borderlessButtonStyle"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:drawableTop="@android:drawable/ic_menu_agenda" android:text="@string/phone_directory"
+            android:textAllCaps="false" android:textSize="12sp" />
+        <Button android:id="@+id/nav_call" style="?android:attr/borderlessButtonStyle"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:drawableTop="@android:drawable/ic_menu_call" android:text="@string/call"
+            android:textAllCaps="false" android:textSize="12sp" />
+        <Button android:id="@+id/nav_menu" style="?android:attr/borderlessButtonStyle"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:drawableTop="@android:drawable/ic_menu_more" android:text="@string/menu"
+            android:textAllCaps="false" android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>
