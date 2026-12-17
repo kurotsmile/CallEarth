@@ -3,31 +3,64 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:background="@color/background">
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+    <LinearLayout android:id="@+id/top_header" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:background="@drawable/bg_header"
-        android:paddingStart="24dp" android:paddingTop="24dp" android:paddingEnd="24dp" android:paddingBottom="20dp">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/app_name" android:textColor="@color/surface" android:textSize="28sp" android:textStyle="bold" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="2dp" android:text="@string/tagline" android:textColor="@color/cyan" android:textSize="14sp" />
+        android:paddingStart="16dp" android:paddingTop="12dp" android:paddingEnd="16dp" android:paddingBottom="12dp">
+        <EditText android:id="@+id/search" android:layout_width="match_parent" android:layout_height="52dp"
+            android:background="@drawable/bg_search" android:drawableStart="@android:drawable/ic_menu_search"
+            android:drawablePadding="10dp" android:hint="@string/search_hint" android:imeOptions="actionDone"
+            android:inputType="text" android:maxLines="1" android:paddingStart="16dp" android:paddingEnd="16dp"
+            android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" />
     </LinearLayout>
 
     <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="72dp"
         android:orientation="horizontal" android:background="@color/surface" android:baselineAligned="false"
-        android:elevation="12dp" android:paddingTop="4dp" android:paddingBottom="4dp">
-        <Button android:id="@+id/nav_directory" style="?android:attr/borderlessButtonStyle"
+        android:elevation="12dp">
+        <LinearLayout android:id="@+id/nav_directory"
             android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-            android:drawableTop="@android:drawable/ic_menu_agenda" android:text="@string/phone_directory"
-            android:textAllCaps="false" android:textSize="12sp" />
-        <Button android:id="@+id/nav_call" style="?android:attr/borderlessButtonStyle"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:clickable="true"
+            android:contentDescription="@string/phone_directory" android:focusable="true" android:gravity="center"
+            android:orientation="vertical" android:paddingTop="8dp" android:paddingBottom="6dp">
+            <ImageView android:layout_width="24dp" android:layout_height="24dp"
+                android:importantForAccessibility="no" android:src="@drawable/ic_phone_directory" android:tint="@color/navy" />
+            <TextView android:id="@+id/nav_directory_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="3dp" android:includeFontPadding="false" android:maxLines="1"
+                android:text="@string/phone_directory" android:textColor="@color/navy" android:textSize="10sp" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/nav_my_contacts"
             android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-            android:drawableTop="@android:drawable/ic_menu_call" android:text="@string/call"
-            android:textAllCaps="false" android:textSize="12sp" />
-        <Button android:id="@+id/nav_menu" style="?android:attr/borderlessButtonStyle"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:clickable="true"
+            android:contentDescription="@string/my_contacts" android:focusable="true" android:gravity="center"
+            android:orientation="vertical" android:paddingTop="8dp" android:paddingBottom="6dp">
+            <ImageView android:layout_width="24dp" android:layout_height="24dp"
+                android:importantForAccessibility="no" android:src="@drawable/ic_my_contacts" android:tint="@color/navy" />
+            <TextView android:id="@+id/nav_my_contacts_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="3dp" android:includeFontPadding="false" android:maxLines="1"
+                android:text="@string/my_contacts" android:textColor="@color/navy" android:textSize="10sp" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/nav_call"
             android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-            android:drawableTop="@android:drawable/ic_menu_more" android:text="@string/menu"
-            android:textAllCaps="false" android:textSize="12sp" />
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:clickable="true"
+            android:contentDescription="@string/call" android:focusable="true" android:gravity="center"
+            android:orientation="vertical" android:paddingTop="8dp" android:paddingBottom="6dp">
+            <ImageView android:layout_width="24dp" android:layout_height="24dp"
+                android:importantForAccessibility="no" android:src="@drawable/ic_call" android:tint="@color/navy" />
+            <TextView android:id="@+id/nav_call_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="3dp" android:includeFontPadding="false" android:maxLines="1"
+                android:text="@string/call" android:textColor="@color/navy" android:textSize="10sp" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/nav_menu"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:clickable="true"
+            android:contentDescription="@string/menu" android:focusable="true" android:gravity="center"
+            android:orientation="vertical" android:paddingTop="8dp" android:paddingBottom="6dp">
+            <ImageView android:layout_width="24dp" android:layout_height="24dp"
+                android:importantForAccessibility="no" android:src="@drawable/ic_menu" android:tint="@color/navy" />
+            <TextView android:id="@+id/nav_menu_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="3dp" android:includeFontPadding="false" android:maxLines="1"
+                android:text="@string/menu" android:textColor="@color/navy" android:textSize="10sp" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

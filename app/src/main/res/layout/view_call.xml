@@ -2,6 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@drawable/bg_call_screen"
     android:fillViewport="true">
 
     <LinearLayout
@@ -19,15 +20,92 @@
             android:layout_height="wrap_content"
             android:text="@string/call"
             android:textColor="@color/text_primary"
-            android:textSize="28sp"
+            android:textSize="30sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="@string/call_subtitle"
+            android:textColor="@color/text_secondary"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:id="@+id/call_contact_panel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_contact_panel"
+            android:elevation="3dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <FrameLayout android:layout_width="48dp" android:layout_height="48dp">
+                <TextView
+                    android:id="@+id/call_contact_initials"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_avatar"
+                    android:gravity="center"
+                    android:textColor="@color/navy"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+                <ImageView
+                    android:id="@+id/call_contact_avatar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_avatar"
+                    android:clipToOutline="true"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/call_contact_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/call_contact_phone"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/clear_call_contact"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/clear_selected_contact"
+                android:padding="13dp"
+                android:src="@drawable/ic_delete_panel_info"
+                android:tint="@color/text_secondary" />
+        </LinearLayout>
 
         <EditText
             android:id="@+id/phone_input"
             android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginTop="12dp"
-            android:background="@android:color/transparent"
+            android:layout_height="72dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_phone_display"
             android:contentDescription="@string/phone_number"
             android:gravity="center"
             android:hint="@string/phone_example"
@@ -39,6 +117,7 @@
         <GridLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
             android:columnCount="3"
             android:rowCount="4">
 
@@ -72,17 +151,18 @@
                 android:textColor="@color/text_primary"
                 android:textSize="26sp" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/place_call"
-                android:layout_width="144dp"
-                android:layout_height="58dp"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
                 android:layout_marginStart="12dp"
                 android:layout_marginEnd="12dp"
-                android:background="@drawable/bg_call_button"
+                android:background="@drawable/bg_place_call_button"
                 android:contentDescription="@string/place_call"
-                android:text="☎"
-                android:textColor="@color/navy"
-                android:textSize="27sp" />
+                android:elevation="5dp"
+                android:padding="18dp"
+                android:src="@drawable/ic_call_detail"
+                android:tint="@color/navy" />
 
             <Space
                 android:layout_width="64dp"

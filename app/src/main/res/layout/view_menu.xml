@@ -4,6 +4,55 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/menu"
             android:textColor="@color/text_primary" android:textSize="28sp" android:textStyle="bold" />
+
+        <LinearLayout android:id="@+id/menu_import_contact" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="20dp"
+            android:background="@drawable/bg_contact_panel" android:clickable="true"
+            android:contentDescription="@string/import_contact" android:focusable="true"
+            android:gravity="center_vertical" android:minHeight="68dp" android:orientation="horizontal"
+            android:paddingStart="16dp" android:paddingTop="10dp" android:paddingEnd="16dp"
+            android:paddingBottom="10dp">
+            <ImageView android:layout_width="36dp" android:layout_height="36dp"
+                android:contentDescription="@null" android:src="@drawable/ic_import_contacts"
+                android:tint="@color/navy" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/import_contact" android:textColor="@color/text_primary"
+                    android:textSize="17sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp" android:text="@string/import_contact_description"
+                    android:textColor="@color/text_secondary" android:textSize="13sp" />
+            </LinearLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:importantForAccessibility="no" android:text="@string/menu_item_arrow"
+                android:textColor="@color/text_secondary" android:textSize="24sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/menu_export_all_contacts" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp"
+            android:background="@drawable/bg_contact_panel" android:clickable="true"
+            android:contentDescription="@string/export_all_contacts" android:focusable="true"
+            android:gravity="center_vertical" android:minHeight="68dp" android:orientation="horizontal"
+            android:paddingStart="16dp" android:paddingTop="10dp" android:paddingEnd="16dp"
+            android:paddingBottom="10dp">
+            <ImageView android:layout_width="36dp" android:layout_height="36dp"
+                android:contentDescription="@null" android:src="@drawable/ic_export_folder"
+                android:tint="@color/navy" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/export_all_contacts" android:textColor="@color/text_primary"
+                    android:textSize="17sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp" android:text="@string/export_all_contacts_description"
+                    android:textColor="@color/text_secondary" android:textSize="13sp" />
+            </LinearLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:importantForAccessibility="no" android:text="@string/menu_item_arrow"
+                android:textColor="@color/text_secondary" android:textSize="24sp" />
+        </LinearLayout>
+
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
             android:text="@string/about" android:textColor="@color/text_primary" android:textSize="18sp" android:textStyle="bold" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"

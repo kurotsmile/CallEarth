@@ -21,6 +21,7 @@ import java.util.regex.Pattern;
 
 final class DirectoryClient {
     static final String DIRECTORY_URL = "https://admin.carrot28.com/api_CallEarth.php";
+    static final String AVATAR_URL = "https://admin.carrot28.com/api_CallEarth_avatar.php";
     private static final Pattern ROW = Pattern.compile("<tr[^>]*>(.*?)</tr>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern CELL = Pattern.compile("<t[dh][^>]*>(.*?)</t[dh]>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern TAG = Pattern.compile("<[^>]+>");
@@ -28,15 +29,23 @@ final class DirectoryClient {
     static final class Result {
         final List<User> users;
         final boolean authenticationRequired;
+        final int page;
+        final int total;
+        final boolean hasMore;
 
-        Result(List<User> users, boolean authenticationRequired) {
+        Result(List<User> users, boolean authenticationRequired, int page, int total, boolean hasMore) {
             this.users = users;
             this.authenticationRequired = authenticationRequired;
+            this.page = page;
+            this.total = total;
+            this.hasMore = hasMore;
         }
     }
 
-    Result load() throws IOException {
-        HttpURLConnection connection = open(DIRECTORY_URL + "?action=list");
+    Result load(int page, int limit) throws IOException {
+        int safePage = Math.max(1, page);
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        HttpURLConnection connection = open(DIRECTORY_URL + "?action=list&page=" + safePage + "&limit=" + safeLimit);
         int status = connection.getResponseCode();
         InputStream stream = status >= 200 && status < 400 ? connection.getInputStream() : connection.getErrorStream();
         String body = read(stream);
@@ -44,13 +53,26 @@ final class DirectoryClient {
         connection.disconnect();
 
         if (status == 401 || status == 403 || looksLikeLogin(body)) {
-            return new Result(new ArrayList<>(), true);
+            return new Result(new ArrayList<>(), true, safePage, 0, false);
         }
         if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
 
-        List<User> users = contentType.contains("json") || body.trim().startsWith("[") || body.trim().startsWith("{")
-                ? parseJson(body) : parseHtmlTable(body);
-        return new Result(users, false);
+        boolean json = contentType.contains("json") || body.trim().startsWith("[") || body.trim().startsWith("{");
+        List<User> users = json ? parseJson(body) : parseHtmlTable(body);
+        int resultPage = safePage;
+        int total = users.size();
+        boolean hasMore = users.size() >= safeLimit;
+        if (json && body.trim().startsWith("{")) {
+            try {
+                JSONObject root = new JSONObject(body);
+                resultPage = root.optInt("page", safePage);
+                total = root.optInt("total", users.size());
+                hasMore = root.optBoolean("has_more", resultPage * safeLimit < total);
+            } catch (Exception ignored) {
+                // The parsed users remain usable with conservative pagination defaults.
+            }
+        }
+        return new Result(users, false, resultPage, total, hasMore);
     }
 
     UserDetail loadDetail(long userId) throws IOException {
@@ -72,6 +94,22 @@ final class DirectoryClient {
         } catch (org.json.JSONException invalidJson) {
             throw new IOException("Invalid detail JSON", invalidJson);
         }
+    }
+
+    User findByPhone(String phone) throws IOException {
+        String value = phone == null ? "" : phone.trim();
+        if (value.isEmpty()) return null;
+        String url = DIRECTORY_URL + "?action=list&page=1&limit=1&phone="
+                + URLEncoder.encode(value, StandardCharsets.UTF_8.name());
+        HttpURLConnection connection = open(url);
+        int status = connection.getResponseCode();
+        InputStream stream = status >= 200 && status < 400
+                ? connection.getInputStream() : connection.getErrorStream();
+        String body = read(stream);
+        connection.disconnect();
+        if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+        List<User> matches = parseJson(body);
+        return matches.isEmpty() ? null : matches.get(0);
     }
 
     private static HttpURLConnection open(String url) throws IOException {

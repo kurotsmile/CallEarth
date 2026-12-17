@@ -1,6 +1,8 @@
 package com.carrot28.callearth;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -11,12 +13,19 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
 public final class InCallActivity extends Activity {
     private final Runnable callListener = this::refresh;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable finishAfterCall = this::finishAndRemoveTask;
+    private final ExecutorService lookupExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger lookupGeneration = new AtomicInteger();
     private boolean muted;
     private boolean speaker;
+    private String lookupNumber;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -58,6 +67,13 @@ public final class InCallActivity extends Activity {
         super.onStop();
     }
 
+    @Override protected void onDestroy() {
+        lookupGeneration.incrementAndGet();
+        lookupExecutor.shutdownNow();
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
     private void refresh() {
         runOnUiThread(() -> {
             Call call = CallController.get().current();
@@ -74,7 +90,9 @@ public final class InCallActivity extends Activity {
             Uri handle = details == null ? null : details.getHandle();
             String number = handle == null ? "" : handle.getSchemeSpecificPart();
             String name = details == null ? null : details.getCallerDisplayName();
-            if (name == null || name.trim().isEmpty()) name = number.isEmpty() ? getString(R.string.unknown_caller) : number;
+            boolean hasTelecomName = name != null && !name.trim().isEmpty()
+                    && !name.trim().equals(number);
+            if (!hasTelecomName) name = number.isEmpty() ? getString(R.string.unknown_caller) : number;
             ((TextView) findViewById(R.id.caller_name)).setText(name);
             TextView numberView = findViewById(R.id.caller_number);
             numberView.setText(number);
@@ -89,6 +107,50 @@ public final class InCallActivity extends Activity {
                 findViewById(R.id.incoming_actions).setVisibility(View.GONE);
                 findViewById(R.id.ongoing_actions).setVisibility(View.GONE);
             }
+            if (!number.isEmpty() && !number.equals(lookupNumber)) {
+                lookupNumber = number;
+                findCaller(number);
+            }
+        });
+    }
+
+    private void findCaller(String number) {
+        int generation = lookupGeneration.incrementAndGet();
+        View banner = findViewById(R.id.directory_caller_banner);
+        banner.setVisibility(View.GONE);
+        // Without contacts access the app cannot prove that a number is absent
+        // from My Contacts, so it must not send that number to the directory.
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS)
+                != PackageManager.PERMISSION_GRANTED) return;
+        lookupExecutor.execute(() -> {
+            boolean isSystemContact = false;
+            try {
+                isSystemContact = new SystemContactsClient()
+                        .findDisplayName(getContentResolver(), number) != null;
+            } catch (SecurityException ignored) {
+                // Permission may have been revoked while the lookup was running.
+                isSystemContact = true;
+            }
+            User directoryUser = null;
+            if (!isSystemContact) {
+                try {
+                    directoryUser = new DirectoryClient().findByPhone(number);
+                } catch (Exception ignored) {
+                    // A failed lookup must not interrupt or delay call controls.
+                }
+            }
+            User result = directoryUser;
+            runOnUiThread(() -> {
+                if (isFinishing() || generation != lookupGeneration.get()
+                        || !number.equals(lookupNumber) || result == null) return;
+                ((TextView) findViewById(R.id.directory_caller_name)).setText(result.name);
+                TextView detail = findViewById(R.id.directory_caller_detail);
+                String value = result.country.isEmpty()
+                        ? result.phone : result.phone + "  ·  " + result.country;
+                detail.setText(value);
+                detail.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
+                banner.setVisibility(View.VISIBLE);
+            });
         });
     }
 
