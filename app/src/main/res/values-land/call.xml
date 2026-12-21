@@ -1,0 +1,18 @@
+<resources>
+    <style name="DialKey" parent="DialKeyBase">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:layout_marginBottom">2dp</item>
+        <item name="android:layout_marginStart">12dp</item>
+        <item name="android:layout_marginEnd">12dp</item>
+        <item name="android:textSize">22sp</item>
+        <item name="android:layout_gravity">center</item>
+    </style>
+    <dimen name="actions_gap">2dp</dimen>
+    <dimen name="actions_top">2dp</dimen>
+    <dimen name="actions_bottom">4dp</dimen>
+    <dimen name="call_size">52dp</dimen>
+    <dimen name="delete_size">52dp</dimen>
+    <dimen name="call_padding">13dp</dimen>
+</resources>

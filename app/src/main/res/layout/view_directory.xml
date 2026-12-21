@@ -2,6 +2,24 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
     android:paddingStart="16dp" android:paddingEnd="16dp">
+    <LinearLayout android:id="@+id/directory_sort_bar" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="8dp" android:layout_marginBottom="8dp"
+        android:background="@drawable/bg_contact_panel" android:gravity="center_vertical"
+        android:minHeight="52dp" android:orientation="horizontal" android:paddingStart="12dp"
+        android:paddingEnd="8dp" android:visibility="gone">
+        <ImageView android:layout_width="24dp" android:layout_height="24dp"
+            android:contentDescription="@null" android:src="@drawable/ic_sort" android:tint="@color/navy" />
+        <Spinner android:id="@+id/directory_sort" android:layout_width="0dp"
+            android:layout_height="48dp" android:layout_marginStart="4dp" android:layout_weight="1"
+            android:contentDescription="@string/sort_phone_directory" android:spinnerMode="dropdown" />
+        <View android:layout_width="1dp" android:layout_height="32dp"
+            android:layout_marginStart="4dp" android:layout_marginEnd="8dp"
+            android:background="@color/divider" />
+        <Spinner android:id="@+id/directory_country" android:layout_width="0dp"
+            android:layout_height="48dp" android:layout_marginStart="4dp" android:layout_weight="1"
+            android:contentDescription="@string/filter_phone_directory_by_country"
+            android:spinnerMode="dropdown" />
+    </LinearLayout>
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
         <ListView android:id="@+id/user_list" android:layout_width="match_parent" android:layout_height="match_parent"
             android:divider="@color/divider" android:dividerHeight="1dp" android:clipToPadding="false" android:paddingBottom="12dp" />

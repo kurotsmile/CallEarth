@@ -53,19 +53,100 @@
                 android:textColor="@color/text_secondary" android:textSize="24sp" />
         </LinearLayout>
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
-            android:text="@string/about" android:textColor="@color/text_primary" android:textSize="18sp" android:textStyle="bold" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
-            android:text="@string/about_description" android:textColor="@color/text_secondary" android:textSize="15sp" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
-            android:text="@string/data_source" android:textColor="@color/text_primary" android:textSize="18sp" android:textStyle="bold" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
-            android:text="@string/data_source_description" android:textColor="@color/text_secondary" android:textSize="15sp" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp"
-            android:text="@string/privacy" android:textColor="@color/text_primary" android:textSize="18sp" android:textStyle="bold" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
-            android:text="@string/privacy_description" android:textColor="@color/text_secondary" android:textSize="15sp" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="36dp"
-            android:text="@string/version" android:textColor="@color/text_secondary" android:textSize="13sp" />
+        <LinearLayout android:id="@+id/menu_default_phone" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp"
+            android:background="@drawable/bg_contact_panel" android:clickable="true"
+            android:contentDescription="@string/make_default_phone" android:focusable="true"
+            android:gravity="center_vertical" android:minHeight="68dp" android:orientation="horizontal"
+            android:paddingStart="16dp" android:paddingTop="10dp" android:paddingEnd="16dp"
+            android:paddingBottom="10dp">
+            <ImageView android:layout_width="36dp" android:layout_height="36dp"
+                android:contentDescription="@null" android:src="@drawable/ic_set_app_default"
+                android:tint="@color/navy" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/make_default_phone" android:textColor="@color/text_primary"
+                    android:textSize="17sp" android:textStyle="bold" />
+                <TextView android:id="@+id/default_phone_status" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="@string/default_phone_inactive"
+                    android:textColor="@color/text_secondary" android:textSize="13sp" />
+            </LinearLayout>
+            <TextView android:id="@+id/menu_default_phone_arrow" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:importantForAccessibility="no" android:text="@string/menu_item_arrow"
+                android:textColor="@color/text_secondary" android:textSize="24sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/menu_other_apps" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp"
+            android:background="@drawable/bg_contact_panel" android:clickable="true"
+            android:contentDescription="@string/other_apps_from_developer" android:focusable="true"
+            android:gravity="center_vertical" android:minHeight="68dp" android:orientation="horizontal"
+            android:paddingStart="16dp" android:paddingTop="10dp" android:paddingEnd="16dp"
+            android:paddingBottom="10dp">
+            <ImageView android:layout_width="36dp" android:layout_height="36dp"
+                android:contentDescription="@null" android:src="@drawable/ic_carrot_app"
+                android:tint="@color/navy" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/other_apps_from_developer" android:textColor="@color/text_primary"
+                    android:textSize="17sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp" android:text="@string/other_apps_description"
+                    android:textColor="@color/text_secondary" android:textSize="13sp" />
+            </LinearLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:importantForAccessibility="no" android:text="@string/menu_item_arrow"
+                android:textColor="@color/text_secondary" android:textSize="24sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/menu_rate" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp"
+            android:background="@drawable/bg_contact_panel" android:clickable="true"
+            android:contentDescription="@string/rate_app" android:focusable="true"
+            android:gravity="center_vertical" android:minHeight="68dp" android:orientation="horizontal"
+            android:paddingStart="16dp" android:paddingTop="10dp" android:paddingEnd="16dp"
+            android:paddingBottom="10dp">
+            <ImageView android:layout_width="36dp" android:layout_height="36dp"
+                android:contentDescription="@null" android:src="@drawable/ic_star"
+                android:tint="@color/navy" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/rate_app" android:textColor="@color/text_primary"
+                    android:textSize="17sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp" android:text="@string/rate_app_description"
+                    android:textColor="@color/text_secondary" android:textSize="13sp" />
+            </LinearLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:importantForAccessibility="no" android:text="@string/menu_item_arrow"
+                android:textColor="@color/text_secondary" android:textSize="24sp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/menu_share_app" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp"
+            android:background="@drawable/bg_contact_panel" android:clickable="true"
+            android:contentDescription="@string/share_app" android:focusable="true"
+            android:gravity="center_vertical" android:minHeight="68dp" android:orientation="horizontal"
+            android:paddingStart="16dp" android:paddingTop="10dp" android:paddingEnd="16dp"
+            android:paddingBottom="10dp">
+            <ImageView android:layout_width="36dp" android:layout_height="36dp"
+                android:contentDescription="@null" android:src="@drawable/ic_share_app"
+                android:tint="@color/navy" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/share_app" android:textColor="@color/text_primary"
+                    android:textSize="17sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp" android:text="@string/share_app_description"
+                    android:textColor="@color/text_secondary" android:textSize="13sp" />
+            </LinearLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:importantForAccessibility="no" android:text="@string/menu_item_arrow"
+                android:textColor="@color/text_secondary" android:textSize="24sp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

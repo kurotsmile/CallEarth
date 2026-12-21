@@ -16,7 +16,13 @@ import android.database.ContentObserver;
 import android.provider.ContactsContract;
 import android.telecom.TelecomManager;
 import android.text.Editable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.LayoutInflater;
@@ -30,6 +36,9 @@ import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ArrayAdapter;
+import android.widget.AdapterView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -52,12 +61,17 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT_VCARD = 1006;
     private static final int REQUEST_EXPORT_ALL_CONTACTS_PERMISSION = 1007;
     private static final int REQUEST_EXPORT_CONTACTS_FOLDER = 1008;
+    private static final int REQUEST_ADD_CONTACT_PERMISSION = 1009;
+    private static final int REQUEST_EDIT_CONTACT = 1010;
+    private static final int REQUEST_EDIT_CONTACT_PERMISSION = 1011;
+    private static final int REQUEST_CALL_LOG_PERMISSION = 1012;
+    private static final int REQUEST_WRITE_CALL_LOG_PERMISSION = 1013;
     private static final int DIRECTORY_PAGE_SIZE = 30;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private FrameLayout content;
-    private View navDirectory, navMyContacts, navCall, navMenu;
-    private TextView navDirectoryLabel, navMyContactsLabel, navCallLabel, navMenuLabel;
+    private View navDirectory, navMyContacts, navCall, navHistory, navMenu;
+    private TextView navDirectoryLabel, navMyContactsLabel, navCallLabel, navHistoryLabel, navMenuLabel;
     private View topHeader;
     private EditText directorySearch;
     private UserAdapter userAdapter;
@@ -69,19 +83,70 @@ public final class MainActivity extends Activity {
     private boolean directoryLoading;
     private boolean directoryHasMore = true;
     private int directoryPage;
+    private int directorySortMode = UserAdapter.SORT_DEFAULT;
+    private long directoryCountryId;
+    private int directoryRequest;
+    private Spinner directoryCountrySpinner;
+    private ArrayAdapter<DirectoryClient.Country> directoryCountryOptions;
+
     private boolean myContactsLoaded;
     private boolean myContactsLoading;
     private boolean showingMyContacts;
     private boolean detailFromMyContacts;
     private UserDetailCache detailCache;
     private AvatarLoader avatarLoader;
+    private AppIconLoader appIconLoader;
     private long activeDetailUserId = -1;
     private String pendingDialNumber;
+
+    private static final class DialState {
+        final String number;
+        final User contact;
+        final boolean directory;
+
+        DialState(String number, User contact, boolean directory) {
+            this.number = number;
+            this.contact = contact;
+            this.directory = directory;
+        }
+    }
+
+    // Keep the dialed number in memory only while Android recreates this activity.
+    @Override public Object onRetainNonConfigurationInstance() {
+        EditText phone = content.findViewById(R.id.phone_input);
+        if (phone == null) return null;
+        View panel = content.findViewById(R.id.call_contact_panel);
+        User contact = panel.getVisibility() == View.VISIBLE ? (User) panel.getTag() : null;
+        return new DialState(phone.getText().toString(), contact,
+                Boolean.TRUE.equals(panel.getTag(R.id.call_contact_source_label)));
+    }
+
     private String pendingCallNumber;
     private long pendingDeleteContactId = -1;
     private String pendingVCard;
     private Handler contactsObserverHandler;
     private ContentObserver contactsObserver;
+    private Handler callLookupHandler;
+    private Runnable pendingCallLookup;
+    private java.util.concurrent.Future<?> callLookupTask;
+    private int callLookupGeneration;
+    private boolean suppressCallNumberLookup;
+    private AlertDialog addContactDialog;
+    private AlertDialog editContactDialog;
+    private String pendingAddContactName;
+    private String pendingAddContactPhone;
+    private long pendingEditContactId = -1;
+    private SystemContactsClient.EditableContact pendingInternalEditContact;
+    private View historyView;
+    private boolean showingHistory;
+    private boolean historyLoading;
+    private CallHistoryEntry pendingHistoryDelete;
+    private AlertDialog otherAppsDialog;
+    private View searchResultsView;
+    private boolean showingSearchResults;
+    private boolean searchReturnToMyContacts;
+    private boolean detailFromSearchResults;
+    private int searchGeneration;
     private final Runnable refreshChangedContacts = this::refreshMyContactsIfNeeded;
 
     private void refreshMyContactsIfNeeded() {
@@ -104,27 +169,40 @@ public final class MainActivity extends Activity {
         navDirectory = findViewById(R.id.nav_directory);
         navMyContacts = findViewById(R.id.nav_my_contacts);
         navCall = findViewById(R.id.nav_call);
+        navHistory = findViewById(R.id.nav_history);
         navMenu = findViewById(R.id.nav_menu);
         navDirectoryLabel = findViewById(R.id.nav_directory_label);
         navMyContactsLabel = findViewById(R.id.nav_my_contacts_label);
         navCallLabel = findViewById(R.id.nav_call_label);
+        navHistoryLabel = findViewById(R.id.nav_history_label);
         navMenuLabel = findViewById(R.id.nav_menu_label);
+        findViewById(R.id.add_contact).setOnClickListener(v -> addContact(""));
+        findViewById(R.id.submit_search).setOnClickListener(v -> submitContactSearch());
+        callLookupHandler = new Handler(Looper.getMainLooper());
         detailCache = new UserDetailCache(this);
         avatarLoader = new AvatarLoader();
+        appIconLoader = new AppIconLoader();
         observeSystemContacts();
-        directorySearch.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                UserAdapter activeAdapter = showingMyContacts ? myContactsAdapter : userAdapter;
-                if (activeAdapter != null) activeAdapter.filter(s.toString());
-            }
-            @Override public void afterTextChanged(Editable s) {}
+        directorySearch.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+            submitContactSearch();
+            return true;
         });
         navDirectory.setOnClickListener(v -> showDirectory());
         navMyContacts.setOnClickListener(v -> showMyContacts());
         navCall.setOnClickListener(v -> showCall(null));
+        navHistory.setOnClickListener(v -> showHistory());
         navMenu.setOnClickListener(v -> showMenu());
 
+        DialState state = (DialState) getLastNonConfigurationInstance();
+        if (state != null) {
+            showCall(state.number, state.contact, state.directory);
+            if (state.contact == null && !state.number.isEmpty()) {
+                View call = content.getChildAt(0);
+                scheduleCallContactLookup(call, call.findViewById(R.id.phone_input), state.number);
+            }
+            return;
+        }
         pendingDialNumber = numberFromIntent(getIntent());
         if (Intent.ACTION_DIAL.equals(getIntent().getAction())) showCall(pendingDialNumber);
         else showDirectory();
@@ -137,6 +215,8 @@ public final class MainActivity extends Activity {
     }
 
     private void showDirectory() {
+        showingSearchResults = false;
+        detailFromSearchResults = false;
         activeDetailUserId = -1;
         detailFromMyContacts = false;
         showingMyContacts = false;
@@ -144,10 +224,13 @@ public final class MainActivity extends Activity {
         select(navDirectory);
         if (directoryView == null) setupDirectory();
         swap(directoryView);
-        if (!directoryLoaded) loadDirectory(true);
+        if (!directoryLoaded && !directoryLoading) loadDirectory(true);
+        if (directoryCountryOptions.getCount() == 1 && directoryCountrySpinner.isEnabled()) loadCountries();
     }
 
     private void showMyContacts() {
+        showingSearchResults = false;
+        detailFromSearchResults = false;
         activeDetailUserId = -1;
         detailFromMyContacts = false;
         showingMyContacts = true;
@@ -162,6 +245,96 @@ public final class MainActivity extends Activity {
         } else if (!myContactsLoaded) {
             loadMyContacts();
         }
+    }
+
+    private void submitContactSearch() {
+        String query = directorySearch.getText().toString().trim();
+        if (query.isEmpty()) {
+            Toast.makeText(this, R.string.enter_search_query, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!showingSearchResults) searchReturnToMyContacts = showingMyContacts;
+        int generation = ++searchGeneration;
+        activeDetailUserId = -1;
+        detailFromMyContacts = false;
+        detailFromSearchResults = false;
+        showingMyContacts = false;
+        showingSearchResults = true;
+        setTopHeaderVisible(true);
+        directorySearch.clearFocus();
+        InputMethodManager keyboard = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(directorySearch.getWindowToken(), 0);
+
+        View view = LayoutInflater.from(this).inflate(R.layout.view_search_results, content, false);
+        searchResultsView = view;
+        ((TextView) view.findViewById(R.id.search_results_title)).setText(
+                getString(R.string.search_results_for, query));
+        view.findViewById(R.id.search_results_back).setOnClickListener(v -> leaveSearchResults());
+        swap(view);
+
+        executor.execute(() -> {
+            java.util.ArrayList<SearchContact> results = new java.util.ArrayList<>();
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS)
+                    == PackageManager.PERMISSION_GRANTED) {
+                for (User user : new SystemContactsClient().search(getContentResolver(), query, 50)) {
+                    results.add(new SearchContact(user, false));
+                }
+            }
+            boolean directoryFailed = false;
+            try {
+                for (User user : new DirectoryClient().search(query, 50)) {
+                    results.add(new SearchContact(user, true));
+                }
+            } catch (Exception ignored) {
+                directoryFailed = true;
+            }
+            boolean apiFailed = directoryFailed;
+            runOnUiThread(() -> {
+                if (isFinishing() || generation != searchGeneration || view.getParent() != content) return;
+                ProgressBar progress = view.findViewById(R.id.search_results_progress);
+                TextView status = view.findViewById(R.id.search_results_status);
+                ListView list = view.findViewById(R.id.search_results_list);
+                progress.setVisibility(View.GONE);
+                if (results.isEmpty()) {
+                    status.setText(apiFailed
+                            ? R.string.search_results_error : R.string.search_results_empty);
+                    return;
+                }
+                view.findViewById(R.id.search_results_status_panel).setVisibility(View.GONE);
+                SearchContactAdapter adapter = new SearchContactAdapter(this, results, avatarLoader,
+                        result -> {
+                            if (result.directoryContact) showUserDetail(result.user, true);
+                            else showLocalContactDetail(result.user, true);
+                        }, result -> showCall(result.user, result.directoryContact));
+                list.setAdapter(adapter);
+                list.setVisibility(View.VISIBLE);
+                if (apiFailed) {
+                    Toast.makeText(this, R.string.search_results_error, Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private void showSearchResultsAgain() {
+        if (searchResultsView == null) {
+            leaveSearchResults();
+            return;
+        }
+        activeDetailUserId = -1;
+        detailFromMyContacts = false;
+        detailFromSearchResults = false;
+        showingMyContacts = false;
+        showingSearchResults = true;
+        setTopHeaderVisible(true);
+        swap(searchResultsView);
+    }
+
+    private void leaveSearchResults() {
+        searchGeneration++;
+        showingSearchResults = false;
+        detailFromSearchResults = false;
+        if (searchReturnToMyContacts) showMyContacts();
+        else showDirectory();
     }
 
     private void setupMyContacts() {
@@ -190,7 +363,6 @@ public final class MainActivity extends Activity {
                     myContactsLoading = false;
                     myContactsLoaded = true;
                     myContactsAdapter.setUsers(contacts);
-                    myContactsAdapter.filter(directorySearch.getText().toString());
                     if (contacts.isEmpty()) {
                         showStatus(myContactsView, getString(R.string.empty_my_contacts), "", false, false);
                     } else {
@@ -233,21 +405,33 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (content.findViewById(R.id.default_phone_status) != null) updateDefaultPhoneUi(content);
         observeSystemContacts();
         if (!myContactsLoaded && showingMyContacts && myContactsView != null
                 && checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             contactsObserverHandler.removeCallbacks(refreshChangedContacts);
             contactsObserverHandler.post(refreshChangedContacts);
         }
+        if (showingHistory && historyView != null && !historyLoading
+                && historyView.getParent() == content
+                && checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED) {
+            loadCallHistory(historyView);
+        }
     }
 
     private void showLocalContactDetail(User user) {
+        showLocalContactDetail(user, false);
+    }
+
+    private void showLocalContactDetail(User user, boolean fromSearchResults) {
         if (user.id <= 0) {
             Toast.makeText(this, R.string.missing_user_id, Toast.LENGTH_LONG).show();
             return;
         }
         activeDetailUserId = user.id;
         detailFromMyContacts = true;
+        detailFromSearchResults = fromSearchResults;
+        showingSearchResults = false;
         showingMyContacts = false;
         setTopHeaderVisible(false);
         select(navMyContacts);
@@ -255,13 +439,22 @@ public final class MainActivity extends Activity {
         view.setTag(user.id);
         ((TextView) view.findViewById(R.id.detail_name)).setText(user.name);
         ((TextView) view.findViewById(R.id.detail_phone)).setText(user.phone);
-        view.findViewById(R.id.detail_back).setOnClickListener(v -> showMyContacts());
+        ((ImageView) view.findViewById(R.id.detail_source_icon)).setImageResource(R.drawable.ic_source_my_contacts);
+        ((TextView) view.findViewById(R.id.detail_source_label)).setText(R.string.my_contacts);
+        view.findViewById(R.id.detail_back).setOnClickListener(v -> {
+            if (fromSearchResults) showSearchResultsAgain();
+            else showMyContacts();
+        });
         view.findViewById(R.id.detail_share).setOnClickListener(v -> shareContact(view));
         view.findViewById(R.id.detail_export_vcard).setOnClickListener(v -> exportVCard(view));
         bindEmailAction(view);
+        bindSmsAction(view, user.phone);
         View delete = view.findViewById(R.id.detail_delete_contact);
         delete.setVisibility(View.VISIBLE);
         delete.setOnClickListener(v -> confirmDeleteLocalContact(user));
+        view.findViewById(R.id.detail_edit_contact_row).setVisibility(View.VISIBLE);
+        view.findViewById(R.id.detail_edit_contact).setOnClickListener(v -> showEditContactDialog(user));
+        view.findViewById(R.id.detail_edit_contact_system).setOnClickListener(v -> editLocalContact(user.id));
         View call = view.findViewById(R.id.detail_call);
         call.setVisibility(user.phone.isEmpty() ? View.GONE : View.VISIBLE);
         call.setOnClickListener(v -> showCall(user, false));
@@ -347,6 +540,44 @@ public final class MainActivity extends Activity {
     private void setupDirectory() {
         directoryView = LayoutInflater.from(this).inflate(R.layout.view_directory, content, false);
         userAdapter = new UserAdapter(this, avatarLoader, this::showUserDetail, user -> showCall(user, true));
+        View sortBar = directoryView.findViewById(R.id.directory_sort_bar);
+        sortBar.setVisibility(View.VISIBLE);
+        Spinner sort = directoryView.findViewById(R.id.directory_sort);
+        ArrayAdapter<CharSequence> sortOptions = ArrayAdapter.createFromResource(this,
+                R.array.directory_sort_options, android.R.layout.simple_spinner_item);
+        sortOptions.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sort.setAdapter(sortOptions);
+        sort.setSelection(directorySortMode, false);
+        sort.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view,
+                                                  int position, long id) {
+                directorySortMode = position;
+                userAdapter.setSortMode(position);
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        directoryCountrySpinner = directoryView.findViewById(R.id.directory_country);
+        directoryCountryOptions = new CountryAdapter(this, appIconLoader);
+        directoryCountryOptions.add(new DirectoryClient.Country(0, getString(R.string.all_countries), ""));
+        directoryCountrySpinner.setAdapter(directoryCountryOptions);
+        directoryCountrySpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view,
+                                                  int position, long id) {
+                DirectoryClient.Country country = directoryCountryOptions.getItem(position);
+                if (country == null || country.id == directoryCountryId) return;
+                if (country.id < 0) {
+                    directoryCountrySpinner.setSelection(0);
+                    directoryCountryOptions.remove(country);
+                    loadCountries();
+                    return;
+                }
+                directoryCountryId = country.id;
+                loadDirectory(true);
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
         ListView list = directoryView.findViewById(R.id.user_list);
         ProgressBar footerProgress = new ProgressBar(this);
         footerProgress.setPadding(0, dp(12), 0, dp(12));
@@ -368,12 +599,16 @@ public final class MainActivity extends Activity {
     }
 
     private void loadDirectory(boolean reset) {
-        if (directoryLoading) return;
+        if (directoryLoading && !reset) return;
         if (!reset && !directoryHasMore) return;
+        int request = ++directoryRequest;
+        long countryId = directoryCountryId;
         if (reset) {
             directoryPage = 0;
             directoryHasMore = true;
             directoryLoaded = false;
+            userAdapter.setUsers(java.util.Collections.emptyList());
+            directoryLoadingFooter.setVisibility(View.GONE);
             showStatus(directoryView, getString(R.string.loading_directory), "", true, false);
         } else {
             directoryLoadingFooter.setVisibility(View.VISIBLE);
@@ -382,9 +617,9 @@ public final class MainActivity extends Activity {
         int nextPage = directoryPage + 1;
         executor.execute(() -> {
             try {
-                DirectoryClient.Result result = new DirectoryClient().load(nextPage, DIRECTORY_PAGE_SIZE);
+                DirectoryClient.Result result = new DirectoryClient().load(nextPage, DIRECTORY_PAGE_SIZE, countryId);
                 runOnUiThread(() -> {
-                    if (isFinishing()) return;
+                    if (isFinishing() || isDestroyed() || request != directoryRequest) return;
                     directoryLoading = false;
                     directoryLoadingFooter.setVisibility(View.GONE);
                     if (result.authenticationRequired) {
@@ -402,7 +637,7 @@ public final class MainActivity extends Activity {
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
-                    if (isFinishing()) return;
+                    if (isFinishing() || isDestroyed() || request != directoryRequest) return;
                     directoryLoading = false;
                     directoryLoadingFooter.setVisibility(View.GONE);
                     if (nextPage == 1) {
@@ -410,6 +645,26 @@ public final class MainActivity extends Activity {
                     } else {
                         Toast.makeText(this, R.string.network_error, Toast.LENGTH_SHORT).show();
                     }
+                });
+            }
+        });
+    }
+
+    private void loadCountries() {
+        directoryCountrySpinner.setEnabled(false);
+        executor.execute(() -> {
+            try {
+                java.util.List<DirectoryClient.Country> countries = new DirectoryClient().loadCountries();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    directoryCountryOptions.addAll(countries);
+                    directoryCountrySpinner.setEnabled(true);
+                });
+            } catch (java.io.IOException error) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    directoryCountryOptions.add(new DirectoryClient.Country(-1, getString(R.string.retry_countries), ""));
+                    directoryCountrySpinner.setEnabled(true);
                 });
             }
         });
@@ -435,6 +690,8 @@ public final class MainActivity extends Activity {
     }
 
     private void showCall(String initialNumber, User contact, boolean directoryContact) {
+        showingSearchResults = false;
+        detailFromSearchResults = false;
         activeDetailUserId = -1;
         detailFromMyContacts = false;
         showingMyContacts = false;
@@ -444,12 +701,28 @@ public final class MainActivity extends Activity {
         EditText phone = view.findViewById(R.id.phone_input);
         bindCallContactPanel(view, contact, directoryContact, phone);
         phone.setShowSoftInputOnFocus(false);
+        float defaultSize = phone.getTextSize();
+        phone.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft) fitDialNumber(phone, defaultSize);
+        });
         String number = initialNumber != null ? initialNumber : pendingDialNumber;
         pendingDialNumber = null;
         if (number != null) {
             phone.setText(number);
             phone.setSelection(phone.length());
         }
+        phone.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                fitDialNumber(phone, defaultSize);
+                if (suppressCallNumberLookup) {
+                    suppressCallNumberLookup = false;
+                    return;
+                }
+                scheduleCallContactLookup(view, phone, s.toString());
+            }
+        });
 
         bindDigit(view, R.id.key_1, phone, "1");
         bindDigit(view, R.id.key_2, phone, "2");
@@ -460,6 +733,14 @@ public final class MainActivity extends Activity {
         bindDigit(view, R.id.key_7, phone, "7");
         bindDigit(view, R.id.key_8, phone, "8");
         bindDigit(view, R.id.key_9, phone, "9");
+        styleDialKeyLabel(view, R.id.key_2, "2", "ABC");
+        styleDialKeyLabel(view, R.id.key_3, "3", "DEF");
+        styleDialKeyLabel(view, R.id.key_4, "4", "GHI");
+        styleDialKeyLabel(view, R.id.key_5, "5", "JKL");
+        styleDialKeyLabel(view, R.id.key_6, "6", "MNO");
+        styleDialKeyLabel(view, R.id.key_7, "7", "PQRS");
+        styleDialKeyLabel(view, R.id.key_8, "8", "TUV");
+        styleDialKeyLabel(view, R.id.key_9, "9", "WXYZ");
         bindDigit(view, R.id.key_star, phone, "*");
         bindDigit(view, R.id.key_0, phone, "0");
         bindDigit(view, R.id.key_hash, phone, "#");
@@ -472,21 +753,36 @@ public final class MainActivity extends Activity {
             phone.setText("");
             return true;
         });
+        view.findViewById(R.id.call_add_contact).setOnClickListener(v -> addContact(phone.getText().toString()));
         view.findViewById(R.id.place_call).setOnClickListener(v -> placeCall(phone.getText().toString()));
+        view.findViewById(R.id.send_sms).setOnClickListener(v -> openSmsComposer(phone.getText().toString()));
         view.findViewById(R.id.make_default_phone).setOnClickListener(v -> requestDefaultDialerRole());
         updateDefaultPhoneUi(view);
         swap(view);
     }
 
     private void bindCallContactPanel(View view, User contact, boolean directoryContact, EditText phone) {
+        bindCallContactPanel(view, contact, directoryContact, phone, null);
+    }
+
+    private void bindCallContactPanel(View view, User contact, boolean directoryContact, EditText phone,
+                                      String matchedDigits) {
         View panel = view.findViewById(R.id.call_contact_panel);
+        panel.setTag(contact);
+        panel.setTag(R.id.call_contact_source_label, directoryContact);
         if (contact == null) {
             panel.setVisibility(View.GONE);
             return;
         }
         panel.setVisibility(View.VISIBLE);
         ((TextView) view.findViewById(R.id.call_contact_name)).setText(contact.name);
-        ((TextView) view.findViewById(R.id.call_contact_phone)).setText(contact.phone);
+        ((TextView) view.findViewById(R.id.call_contact_phone)).setText(
+                !directoryContact && matchedDigits != null
+                        ? highlightedPhone(contact.phone, matchedDigits) : contact.phone);
+        ((ImageView) view.findViewById(R.id.call_contact_source_icon)).setImageResource(directoryContact
+                ? R.drawable.ic_source_phone_directory : R.drawable.ic_source_my_contacts);
+        ((TextView) view.findViewById(R.id.call_contact_source_label)).setText(directoryContact
+                ? R.string.phone_directory : R.string.my_contacts);
         TextView initials = view.findViewById(R.id.call_contact_initials);
         ImageView avatar = view.findViewById(R.id.call_contact_avatar);
         initials.setText(contactInitials(contact.name));
@@ -494,6 +790,19 @@ public final class MainActivity extends Activity {
         avatar.setImageDrawable(null);
         avatar.setVisibility(View.GONE);
         avatar.setTag(contact.id);
+        panel.setOnClickListener(v -> {
+            if (contact.phone.equals(phone.getText().toString())) {
+                phone.setSelection(phone.length());
+                return;
+            }
+            callLookupGeneration++;
+            if (pendingCallLookup != null) callLookupHandler.removeCallbacks(pendingCallLookup);
+            if (callLookupTask != null) callLookupTask.cancel(true);
+            setCallLookupLoading(view, false);
+            suppressCallNumberLookup = true;
+            phone.setText(contact.phone);
+            phone.setSelection(phone.length());
+        });
         view.findViewById(R.id.clear_call_contact).setOnClickListener(v -> {
             avatar.setTag(null);
             avatar.setImageDrawable(null);
@@ -511,6 +820,100 @@ public final class MainActivity extends Activity {
             Bitmap bitmap = new SystemContactsClient().loadPhoto(getContentResolver(), contact.id);
             runOnUiThread(() -> showCallContactAvatar(avatar, initials, contact.id, bitmap));
         });
+    }
+
+    private void scheduleCallContactLookup(View view, EditText phone, String rawNumber) {
+        int generation = ++callLookupGeneration;
+        if (pendingCallLookup != null) callLookupHandler.removeCallbacks(pendingCallLookup);
+        if (callLookupTask != null) callLookupTask.cancel(true);
+        setCallLookupLoading(view, false);
+        ImageView avatar = view.findViewById(R.id.call_contact_avatar);
+        avatar.setTag(null);
+        avatar.setImageDrawable(null);
+        view.findViewById(R.id.call_contact_panel).setVisibility(View.GONE);
+
+        String digits = SystemContactsClient.phoneDigits(rawNumber);
+        if (digits.isEmpty()) return;
+        pendingCallLookup = () -> {
+            if (generation != callLookupGeneration || view.getParent() != content) return;
+            callLookupTask = executor.submit(() -> {
+                User match = null;
+                boolean fromDirectory = false;
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS)
+                        == PackageManager.PERMISSION_GRANTED) {
+                    match = new SystemContactsClient().findSimilarByPhone(getContentResolver(), digits);
+                }
+                if (match == null && digits.length() > 3 && !Thread.currentThread().isInterrupted()) {
+                    runOnUiThread(() -> {
+                        if (generation == callLookupGeneration && view.getParent() == content) {
+                            setCallLookupLoading(view, true);
+                        }
+                    });
+                    try {
+                        match = new DirectoryClient().findSimilarByPhone(digits);
+                        fromDirectory = match != null;
+                    } catch (Exception ignored) {
+                        // A failed directory lookup leaves the contact panel hidden.
+                    }
+                }
+                if (Thread.currentThread().isInterrupted()) return;
+                User result = match;
+                boolean directoryResult = fromDirectory;
+                runOnUiThread(() -> {
+                    if (generation != callLookupGeneration || view.getParent() != content
+                            || !digits.equals(SystemContactsClient.phoneDigits(phone.getText().toString()))) return;
+                    setCallLookupLoading(view, false);
+                    if (result != null) {
+                        bindCallContactPanel(view, result, directoryResult, phone,
+                                directoryResult ? null : digits);
+                    }
+                });
+            });
+        };
+        callLookupHandler.postDelayed(pendingCallLookup, 3000);
+    }
+
+    private void fitDialNumber(EditText phone, float defaultSize) {
+        int width = phone.getWidth() - phone.getCompoundPaddingLeft() - phone.getCompoundPaddingRight() - dp(4);
+        if (width <= 0) return;
+        CharSequence text = phone.length() == 0 ? phone.getHint() : phone.getText();
+        float measured = phone.getPaint().measureText(text, 0, text.length());
+        if (measured <= 0) return;
+        float size = Math.min(defaultSize, phone.getTextSize() * width / measured);
+        phone.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.max(defaultSize * 0.58f, size));
+    }
+
+    private void setCallLookupLoading(View view, boolean loading) {
+        ImageView indicator = view.findViewById(R.id.phone_lookup_loading);
+        if (loading) {
+            indicator.setVisibility(View.VISIBLE);
+            indicator.startAnimation(android.view.animation.AnimationUtils.loadAnimation(
+                    this, R.anim.spin_phone_lookup));
+        } else {
+            indicator.clearAnimation();
+            indicator.setVisibility(View.GONE);
+        }
+    }
+
+    private CharSequence highlightedPhone(String phone, String matchedDigits) {
+        StringBuilder digits = new StringBuilder();
+        java.util.ArrayList<Integer> positions = new java.util.ArrayList<>();
+        for (int i = 0; i < phone.length(); i++) {
+            if (Character.isDigit(phone.charAt(i))) {
+                digits.append(phone.charAt(i));
+                positions.add(i);
+            }
+        }
+        int normalizedStart = digits.indexOf("00") == 0 ? 2 : 0;
+        int matchAt = digits.substring(normalizedStart).indexOf(matchedDigits);
+        if (matchAt < 0) return phone;
+        int first = normalizedStart + matchAt;
+        int last = first + matchedDigits.length() - 1;
+        if (first >= positions.size() || last >= positions.size()) return phone;
+        SpannableString highlighted = new SpannableString(phone);
+        highlighted.setSpan(new ForegroundColorSpan(getColor(R.color.contact_match)),
+                positions.get(first), positions.get(last) + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return highlighted;
     }
 
     private void showCallContactAvatar(ImageView avatar, TextView initials, long contactId, Bitmap bitmap) {
@@ -535,6 +938,19 @@ public final class MainActivity extends Activity {
 
     private void bindDigit(View view, int id, EditText phone, String digit) {
         view.findViewById(id).setOnClickListener(v -> insertAtCursor(phone, digit));
+    }
+
+    private void styleDialKeyLabel(View view, int id, String digit, String letters) {
+        Button button = view.findViewById(id);
+        SpannableString label = new SpannableString(digit + "\n" + letters);
+        int lettersStart = digit.length() + 1;
+        label.setSpan(new RelativeSizeSpan(0.4f), lettersStart, label.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setSpan(new StyleSpan(Typeface.NORMAL), lettersStart, label.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setSpan(new ForegroundColorSpan(getColor(R.color.text_secondary)),
+                lettersStart, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        button.setText(label);
     }
 
     private void insertAtCursor(EditText phone, String value) {
@@ -643,6 +1059,13 @@ public final class MainActivity extends Activity {
         boolean active = isDefaultDialer();
         ((TextView) view.findViewById(R.id.default_phone_status)).setText(
                 active ? R.string.default_phone_active : R.string.default_phone_inactive);
+        View menuItem = view.findViewById(R.id.menu_default_phone);
+        if (menuItem != null) {
+            menuItem.setEnabled(!active);
+            menuItem.setContentDescription(getString(active ? R.string.default_phone_active : R.string.make_default_phone));
+            view.findViewById(R.id.menu_default_phone_arrow).setVisibility(active ? View.GONE : View.VISIBLE);
+            return;
+        }
         View button = view.findViewById(R.id.make_default_phone);
         button.setEnabled(!active);
         button.setVisibility(active ? View.GONE : View.VISIBLE);
@@ -650,6 +1073,24 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_EDIT_CONTACT) {
+            long contactId = pendingEditContactId;
+            pendingEditContactId = -1;
+            myContactsLoaded = false;
+            if (contactId > 0 && checkSelfPermission(Manifest.permission.READ_CONTACTS)
+                    == PackageManager.PERMISSION_GRANTED) {
+                executor.execute(() -> {
+                    User updated = new SystemContactsClient().loadSummary(getContentResolver(), contactId);
+                    runOnUiThread(() -> {
+                        if (updated == null) showMyContacts();
+                        else showLocalContactDetail(updated);
+                    });
+                });
+            } else {
+                showMyContacts();
+            }
+            return;
+        }
         if (requestCode == REQUEST_IMPORT_VCARD) {
             Uri source = resultCode == RESULT_OK && data != null ? data.getData() : null;
             if (source != null) openVCardViewer(source);
@@ -668,7 +1109,6 @@ public final class MainActivity extends Activity {
             return;
         }
         if (requestCode == REQUEST_DEFAULT_DIALER) {
-            showCall(null);
             if (isDefaultDialer()
                     && checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQUEST_CONTACTS_PERMISSION);
@@ -676,8 +1116,388 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void loadContactCountries(View form) {
+        Spinner spinner = form.findViewById(R.id.add_contact_country);
+        Button retry = form.findViewById(R.id.add_country_retry);
+        retry.setVisibility(View.GONE);
+        spinner.setVisibility(View.VISIBLE);
+        spinner.setEnabled(false);
+        CountryAdapter options = new CountryAdapter(this, appIconLoader);
+        options.add(new DirectoryClient.Country(0, getString(R.string.loading_countries), ""));
+        spinner.setAdapter(options);
+        if (directoryCountryOptions != null && directoryCountryOptions.getCount() > 1
+                && directoryCountryOptions.getItem(1).id > 0) {
+            for (int i = 1; i < directoryCountryOptions.getCount(); i++) {
+                options.add(directoryCountryOptions.getItem(i));
+            }
+            selectSystemCountry(spinner, options);
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                java.util.List<DirectoryClient.Country> countries = new DirectoryClient().loadCountries();
+                runOnUiThread(() -> {
+                    if (!form.isAttachedToWindow()) return;
+                    options.addAll(countries);
+                    selectSystemCountry(spinner, options);
+                });
+            } catch (java.io.IOException e) {
+                runOnUiThread(() -> {
+                    if (!form.isAttachedToWindow()) return;
+                    spinner.setVisibility(View.GONE);
+                    retry.setVisibility(View.VISIBLE);
+                    retry.setOnClickListener(v -> loadContactCountries(form));
+                });
+            }
+        });
+    }
+
+    private void selectSystemCountry(Spinner spinner, CountryAdapter options) {
+        android.content.res.Configuration config = android.content.res.Resources.getSystem().getConfiguration();
+        Locale locale = android.os.Build.VERSION.SDK_INT >= 24 ? config.getLocales().get(0) : config.locale;
+        options.remove(options.getItem(0));
+        options.insert(new DirectoryClient.Country(0, getString(R.string.select_country), ""), 0);
+        int selected = 0;
+        for (int i = 1; i < options.getCount(); i++) {
+            DirectoryClient.Country country = options.getItem(i);
+            if (locale.getCountry().isEmpty() || !locale.getCountry().equalsIgnoreCase(country.region)) continue;
+            if (selected == 0) selected = i;
+            if (locale.getLanguage().equalsIgnoreCase(country.language)) {
+                selected = i;
+                break;
+            }
+        }
+        spinner.setSelection(selected);
+        spinner.setEnabled(true);
+    }
+
+    private void addContact(String phoneNumber) {
+        View form = LayoutInflater.from(this).inflate(R.layout.dialog_add_contact, null, false);
+        EditText phone = form.findViewById(R.id.add_contact_phone);
+        phone.setText(phoneNumber);
+        Button myContactsTab = form.findViewById(R.id.add_tab_my_contacts);
+        Button directoryTab = form.findViewById(R.id.add_tab_phone_directory);
+        TextView destinationHint = form.findViewById(R.id.add_contact_destination_hint);
+        boolean[] saveToDirectory = {false};
+        View.OnClickListener selectTab = selected -> {
+            saveToDirectory[0] = selected == directoryTab;
+            styleAddContactTab(myContactsTab, !saveToDirectory[0]);
+            styleAddContactTab(directoryTab, saveToDirectory[0]);
+            form.findViewById(R.id.add_contact_email).setVisibility(saveToDirectory[0] ? View.VISIBLE : View.GONE);
+            form.findViewById(R.id.add_country_field).setVisibility(saveToDirectory[0] ? View.VISIBLE : View.GONE);
+            Spinner country = form.findViewById(R.id.add_contact_country);
+            if (saveToDirectory[0] && country.getAdapter() == null) loadContactCountries(form);
+            destinationHint.setText(saveToDirectory[0]
+                    ? R.string.add_to_phone_directory_hint : R.string.add_to_my_contacts_hint);
+            form.findViewById(R.id.add_contact_error).setVisibility(View.GONE);
+        };
+        myContactsTab.setOnClickListener(selectTab);
+        directoryTab.setOnClickListener(selectTab);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(form)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.done, null)
+                .create();
+        addContactDialog = dialog;
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> submitAddContact(form, dialog, saveToDirectory[0])));
+        dialog.setOnDismissListener(ignored -> {
+            if (addContactDialog == dialog) addContactDialog = null;
+        });
+        dialog.show();
+        form.findViewById(R.id.add_contact_name).requestFocus();
+    }
+
+    private void editLocalContact(long contactId) {
+        Uri contactUri = android.content.ContentUris.withAppendedId(
+                ContactsContract.Contacts.CONTENT_URI, contactId);
+        Intent editor = new Intent(Intent.ACTION_EDIT);
+        editor.setDataAndType(contactUri, ContactsContract.Contacts.CONTENT_ITEM_TYPE);
+        editor.putExtra("finishActivityOnSaveCompleted", true);
+        pendingEditContactId = contactId;
+        try {
+            startActivityForResult(editor, REQUEST_EDIT_CONTACT);
+        } catch (ActivityNotFoundException error) {
+            pendingEditContactId = -1;
+            Toast.makeText(this, R.string.contact_editor_unavailable, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showEditContactDialog(User user) {
+        executor.execute(() -> {
+            SystemContactsClient.EditableContact contact = new SystemContactsClient()
+                    .loadEditableContact(getContentResolver(), user.id, user.name, user.phone);
+            runOnUiThread(() -> {
+                if (isFinishing() || activeDetailUserId != user.id || !detailFromMyContacts) return;
+                View form = LayoutInflater.from(this).inflate(R.layout.dialog_edit_contact, null, false);
+                ((EditText) form.findViewById(R.id.edit_contact_name)).setText(contact.name);
+                ((EditText) form.findViewById(R.id.edit_contact_phone)).setText(contact.phone);
+                ((EditText) form.findViewById(R.id.edit_contact_email)).setText(contact.email);
+                ((EditText) form.findViewById(R.id.edit_contact_address)).setText(contact.address);
+                ((EditText) form.findViewById(R.id.edit_contact_organization)).setText(contact.organization);
+                AlertDialog dialog = new AlertDialog.Builder(this)
+                        .setView(form)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.done, null)
+                        .create();
+                editContactDialog = dialog;
+                dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                        .setOnClickListener(v -> submitInternalContactEdit(form, dialog, contact.id)));
+                dialog.setOnDismissListener(ignored -> {
+                    if (editContactDialog == dialog) editContactDialog = null;
+                });
+                dialog.show();
+            });
+        });
+    }
+
+    private void submitInternalContactEdit(View form, AlertDialog dialog, long contactId) {
+        String name = ((EditText) form.findViewById(R.id.edit_contact_name)).getText().toString().trim();
+        String phone = ((EditText) form.findViewById(R.id.edit_contact_phone)).getText().toString().trim();
+        String email = ((EditText) form.findViewById(R.id.edit_contact_email)).getText().toString().trim();
+        String address = ((EditText) form.findViewById(R.id.edit_contact_address)).getText().toString().trim();
+        String organization = ((EditText) form.findViewById(R.id.edit_contact_organization)).getText().toString().trim();
+        TextView error = form.findViewById(R.id.edit_contact_error);
+        if (name.isEmpty()) {
+            error.setText(R.string.contact_name_required);
+            error.setVisibility(View.VISIBLE);
+            return;
+        }
+        int phoneLength = SystemContactsClient.phoneDigits(phone).length();
+        if (phoneLength < 4 || phoneLength > 15) {
+            error.setText(R.string.contact_phone_invalid);
+            error.setVisibility(View.VISIBLE);
+            return;
+        }
+        SystemContactsClient.EditableContact edited = new SystemContactsClient.EditableContact(
+                contactId, name, phone, email, address, organization);
+        if (checkSelfPermission(Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            pendingInternalEditContact = edited;
+            requestPermissions(new String[]{Manifest.permission.WRITE_CONTACTS},
+                    REQUEST_EDIT_CONTACT_PERMISSION);
+            return;
+        }
+        saveInternalContactEdit(form, dialog, edited);
+    }
+
+    private void saveInternalContactEdit(View form, AlertDialog dialog,
+                                         SystemContactsClient.EditableContact contact) {
+        setInternalContactEditSaving(form, dialog, true);
+        executor.execute(() -> {
+            try {
+                new SystemContactsClient().updateContact(getContentResolver(), contact);
+                runOnUiThread(() -> {
+                    if (isFinishing() || editContactDialog != dialog || !dialog.isShowing()) return;
+                    dialog.dismiss();
+                    myContactsLoaded = false;
+                    Toast.makeText(this, R.string.contact_updated, Toast.LENGTH_SHORT).show();
+                    showLocalContactDetail(new User(contact.id, contact.name, contact.phone, ""));
+                });
+            } catch (Exception ignored) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || editContactDialog != dialog || !dialog.isShowing()) return;
+                    setInternalContactEditSaving(form, dialog, false);
+                    TextView error = form.findViewById(R.id.edit_contact_error);
+                    error.setText(R.string.contact_update_failed);
+                    error.setVisibility(View.VISIBLE);
+                });
+            }
+        });
+    }
+
+    private void setInternalContactEditSaving(View form, AlertDialog dialog, boolean saving) {
+        dialog.setCancelable(!saving);
+        dialog.setCanceledOnTouchOutside(!saving);
+        form.findViewById(R.id.edit_contact_progress).setVisibility(saving ? View.VISIBLE : View.GONE);
+        form.findViewById(R.id.edit_contact_name).setEnabled(!saving);
+        form.findViewById(R.id.edit_contact_phone).setEnabled(!saving);
+        form.findViewById(R.id.edit_contact_email).setEnabled(!saving);
+        form.findViewById(R.id.edit_contact_address).setEnabled(!saving);
+        form.findViewById(R.id.edit_contact_organization).setEnabled(!saving);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!saving);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(!saving);
+    }
+
+    private void styleAddContactTab(Button tab, boolean active) {
+        tab.setBackgroundResource(active
+                ? R.drawable.bg_add_contact_tab_active : R.drawable.bg_add_contact_tab_inactive);
+        tab.setTextColor(getColor(active ? android.R.color.white : R.color.navy));
+    }
+
+    private void submitAddContact(View form, AlertDialog dialog, boolean saveToDirectory) {
+        String name = ((EditText) form.findViewById(R.id.add_contact_name)).getText().toString().trim();
+        String phone = ((EditText) form.findViewById(R.id.add_contact_phone)).getText().toString().trim();
+        TextView error = form.findViewById(R.id.add_contact_error);
+        if (name.isEmpty()) {
+            error.setText(R.string.contact_name_required);
+            error.setVisibility(View.VISIBLE);
+            return;
+        }
+        int phoneLength = SystemContactsClient.phoneDigits(phone).length();
+        if (phoneLength < 4 || phoneLength > 15) {
+            error.setText(R.string.contact_phone_invalid);
+            error.setVisibility(View.VISIBLE);
+            return;
+        }
+        error.setVisibility(View.GONE);
+
+        if (saveToDirectory) {
+            String email = ((EditText) form.findViewById(R.id.add_contact_email)).getText().toString().trim();
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+                error.setText(R.string.contact_email_invalid);
+                error.setVisibility(View.VISIBLE);
+                return;
+            }
+            Spinner spinner = form.findViewById(R.id.add_contact_country);
+            DirectoryClient.Country country = (DirectoryClient.Country) spinner.getSelectedItem();
+            if (!spinner.isEnabled() || country == null || country.id <= 0) {
+                error.setText(spinner.isEnabled() ? R.string.select_country
+                        : spinner.getVisibility() == View.GONE ? R.string.retry_countries : R.string.loading_countries);
+                error.setVisibility(View.VISIBLE);
+                return;
+            }
+            setAddContactSaving(form, dialog, true);
+            executor.execute(() -> {
+                try {
+                    DirectoryClient.Submission result = new DirectoryClient().addDraftContact(name, phone, email, country.id);
+                    runOnUiThread(() -> {
+                        switch (result) {
+                            case PENDING: finishAddContact(dialog, true); break;
+                            case DUPLICATE_EMAIL: showAddContactError(form, dialog, R.string.contact_email_duplicate); break;
+                            case DUPLICATE_PHONE: showAddContactError(form, dialog, R.string.contact_phone_duplicate); break;
+                            case DUPLICATE_BOTH: showAddContactError(form, dialog, R.string.contact_both_duplicate); break;
+                            case INVALID_COUNTRY:
+                                showAddContactError(form, dialog, R.string.select_country);
+                                break;
+                            case INVALID_EMAIL: showAddContactError(form, dialog, R.string.contact_email_invalid); break;
+                            case INVALID_PHONE: showAddContactError(form, dialog, R.string.contact_phone_invalid); break;
+                        }
+                    });
+                } catch (Exception ignored) {
+                    runOnUiThread(() -> showAddContactError(form, dialog, R.string.contact_save_failed));
+                }
+            });
+            return;
+        }
+
+        if (checkSelfPermission(Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            pendingAddContactName = name;
+            pendingAddContactPhone = phone;
+            requestPermissions(new String[]{Manifest.permission.WRITE_CONTACTS},
+                    REQUEST_ADD_CONTACT_PERMISSION);
+            return;
+        }
+        saveDeviceContact(form, dialog, name, phone);
+    }
+
+    private void saveDeviceContact(View form, AlertDialog dialog, String name, String phone) {
+        setAddContactSaving(form, dialog, true);
+        executor.execute(() -> {
+            try {
+                java.util.ArrayList<android.content.ContentProviderOperation> operations =
+                        new java.util.ArrayList<>();
+                operations.add(android.content.ContentProviderOperation.newInsert(
+                                ContactsContract.RawContacts.CONTENT_URI)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                        .build());
+                operations.add(android.content.ContentProviderOperation.newInsert(
+                                ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                        .withValue(ContactsContract.Data.MIMETYPE,
+                                ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
+                        .build());
+                operations.add(android.content.ContentProviderOperation.newInsert(
+                                ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                        .withValue(ContactsContract.Data.MIMETYPE,
+                                ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                        .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                        .withValue(ContactsContract.CommonDataKinds.Phone.TYPE,
+                                ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                        .build());
+                getContentResolver().applyBatch(ContactsContract.AUTHORITY, operations);
+                runOnUiThread(() -> finishAddContact(dialog, false));
+            } catch (Exception ignored) {
+                runOnUiThread(() -> showAddContactError(form, dialog, R.string.contact_save_failed));
+            }
+        });
+    }
+
+    private void setAddContactSaving(View form, AlertDialog dialog, boolean saving) {
+        dialog.setCancelable(!saving);
+        dialog.setCanceledOnTouchOutside(!saving);
+        form.findViewById(R.id.add_contact_progress).setVisibility(saving ? View.VISIBLE : View.GONE);
+        form.findViewById(R.id.add_tab_my_contacts).setEnabled(!saving);
+        form.findViewById(R.id.add_tab_phone_directory).setEnabled(!saving);
+        form.findViewById(R.id.add_contact_name).setEnabled(!saving);
+        form.findViewById(R.id.add_contact_phone).setEnabled(!saving);
+        form.findViewById(R.id.add_contact_email).setEnabled(!saving);
+        if (form.findViewById(R.id.add_country_field).getVisibility() == View.VISIBLE) {
+            form.findViewById(R.id.add_contact_country).setEnabled(!saving);
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!saving);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(!saving);
+    }
+
+    private void showAddContactError(View form, AlertDialog dialog, int message) {
+        if (isFinishing() || addContactDialog != dialog || !dialog.isShowing()) return;
+        setAddContactSaving(form, dialog, false);
+        TextView error = form.findViewById(R.id.add_contact_error);
+        error.setText(message);
+        error.setVisibility(View.VISIBLE);
+    }
+
+    private void finishAddContact(AlertDialog dialog, boolean directoryContact) {
+        if (isFinishing() || addContactDialog != dialog || !dialog.isShowing()) return;
+        dialog.dismiss();
+        Toast.makeText(this, directoryContact
+                ? R.string.contact_saved_to_directory : R.string.contact_saved_to_device,
+                Toast.LENGTH_SHORT).show();
+        if (directoryContact) {
+            directoryLoaded = false;
+            showDirectory();
+        } else {
+            myContactsLoaded = false;
+            showMyContacts();
+        }
+    }
+
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_EDIT_CONTACT_PERMISSION) {
+            SystemContactsClient.EditableContact contact = pendingInternalEditContact;
+            pendingInternalEditContact = null;
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                    && contact != null && editContactDialog != null && editContactDialog.isShowing()) {
+                View form = editContactDialog.findViewById(R.id.edit_contact_name).getRootView();
+                saveInternalContactEdit(form, editContactDialog, contact);
+            } else if (editContactDialog != null && editContactDialog.isShowing()) {
+                TextView error = editContactDialog.findViewById(R.id.edit_contact_error);
+                error.setText(R.string.contacts_write_permission_denied);
+                error.setVisibility(View.VISIBLE);
+            }
+            return;
+        }
+        if (requestCode == REQUEST_ADD_CONTACT_PERMISSION) {
+            String name = pendingAddContactName;
+            String phone = pendingAddContactPhone;
+            pendingAddContactName = null;
+            pendingAddContactPhone = null;
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                    && name != null && phone != null && addContactDialog != null
+                    && addContactDialog.isShowing()) {
+                View form = addContactDialog.findViewById(R.id.add_contact_name).getRootView();
+                saveDeviceContact(form, addContactDialog, name, phone);
+            } else if (addContactDialog != null && addContactDialog.isShowing()) {
+                TextView error = addContactDialog.findViewById(R.id.add_contact_error);
+                error.setText(R.string.contacts_write_permission_denied);
+                error.setVisibility(View.VISIBLE);
+            }
+            return;
+        }
         if (requestCode == REQUEST_WRITE_CONTACTS_PERMISSION) {
             long contactId = pendingDeleteContactId;
             pendingDeleteContactId = -1;
@@ -694,6 +1514,27 @@ public final class MainActivity extends Activity {
                 chooseContactsExportFolder();
             } else {
                 Toast.makeText(this, R.string.contacts_export_permission_denied, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (requestCode == REQUEST_WRITE_CALL_LOG_PERMISSION) {
+            CallHistoryEntry entry = pendingHistoryDelete;
+            pendingHistoryDelete = null;
+            if (entry == null || !showingHistory) return;
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                deleteHistoryEntry(entry);
+            } else {
+                Toast.makeText(this, R.string.delete_history_denied, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (requestCode == REQUEST_CALL_LOG_PERMISSION) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                if (showingHistory && historyView != null) loadCallHistory(historyView);
+            } else if (showingHistory && historyView != null) {
+                showHistoryStatus(historyView,
+                        getString(R.string.call_history_permission_title),
+                        getString(R.string.call_history_permission_denied), false, true);
             }
             return;
         }
@@ -719,6 +1560,9 @@ public final class MainActivity extends Activity {
     }
 
     private void showMenu() {
+        showingHistory = false;
+        showingSearchResults = false;
+        detailFromSearchResults = false;
         activeDetailUserId = -1;
         detailFromMyContacts = false;
         showingMyContacts = false;
@@ -727,7 +1571,201 @@ public final class MainActivity extends Activity {
         View view = LayoutInflater.from(this).inflate(R.layout.view_menu, content, false);
         view.findViewById(R.id.menu_import_contact).setOnClickListener(v -> chooseVCardToImport());
         view.findViewById(R.id.menu_export_all_contacts).setOnClickListener(v -> requestExportAllContacts());
+        view.findViewById(R.id.menu_default_phone).setOnClickListener(v -> requestDefaultDialerRole());
+        updateDefaultPhoneUi(view);
+        view.findViewById(R.id.menu_other_apps).setOnClickListener(v -> showOtherApps());
+        view.findViewById(R.id.menu_rate).setOnClickListener(v -> openStoreRating());
+        view.findViewById(R.id.menu_share_app).setOnClickListener(v -> shareApp());
         swap(view);
+    }
+
+    private void showHistory() {
+        showingSearchResults = false;
+        detailFromSearchResults = false;
+        activeDetailUserId = -1;
+        detailFromMyContacts = false;
+        showingMyContacts = false;
+        showingHistory = true;
+        historyLoading = false;
+        setTopHeaderVisible(false);
+        select(navHistory);
+        View view = LayoutInflater.from(this).inflate(R.layout.view_call_history, content, false);
+        historyView = view;
+        view.findViewById(R.id.history_retry).setOnClickListener(v -> requestCallHistoryAccess(view));
+        swap(view);
+        requestCallHistoryAccess(view);
+    }
+
+    private void requestCallHistoryAccess(View view) {
+        if (checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED) {
+            loadCallHistory(view);
+            return;
+        }
+        showHistoryStatus(view,
+                getString(R.string.call_history_permission_title),
+                getString(R.string.call_history_permission_message), false, false);
+        requestPermissions(new String[]{Manifest.permission.READ_CALL_LOG}, REQUEST_CALL_LOG_PERMISSION);
+    }
+
+    private void confirmHistoryDelete(CallHistoryEntry entry, String caller, String detail) {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.delete_history_title)
+                .setMessage(getString(R.string.delete_history_message, caller, detail))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.delete_history_confirm, (dialog, which) -> {
+                    if (checkSelfPermission(Manifest.permission.WRITE_CALL_LOG) == PackageManager.PERMISSION_GRANTED) {
+                        deleteHistoryEntry(entry);
+                    } else {
+                        pendingHistoryDelete = entry;
+                        requestPermissions(new String[]{Manifest.permission.WRITE_CALL_LOG},
+                                REQUEST_WRITE_CALL_LOG_PERMISSION);
+                    }
+                }).show();
+    }
+
+    private void deleteHistoryEntry(CallHistoryEntry entry) {
+        executor.execute(() -> {
+            boolean deleted;
+            try {
+                deleted = new CallHistoryClient().delete(getContentResolver(), entry);
+            } catch (RuntimeException error) {
+                deleted = false;
+            }
+            int message = deleted ? R.string.history_deleted : R.string.delete_history_failed;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                if (showingHistory && historyView != null) loadCallHistory(historyView);
+            });
+        });
+    }
+
+    private void loadCallHistory(View view) {
+        if (historyLoading && historyView == view) return;
+        historyLoading = true;
+        showHistoryStatus(view, getString(R.string.loading_call_history), "", true, false);
+        executor.execute(() -> {
+            try {
+                java.util.List<CallHistoryEntry> entries =
+                        new CallHistoryClient().load(getContentResolver());
+                runOnUiThread(() -> {
+                    if (isFinishing() || !showingHistory || historyView != view
+                            || view.getParent() != content) return;
+                    historyLoading = false;
+                    ListView list = view.findViewById(R.id.history_list);
+                    int first = list.getFirstVisiblePosition();
+                    int top = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
+                    list.setAdapter(new CallHistoryAdapter(this, entries,
+                            entry -> showCall(entry.number), this::confirmHistoryDelete));
+                    if (entries.isEmpty()) {
+                        showHistoryStatus(view, getString(R.string.empty_call_history),
+                                "", false, false);
+                    } else {
+                        list.setSelectionFromTop(Math.min(first, entries.size() - 1), top);
+                        view.findViewById(R.id.history_status_panel).setVisibility(View.GONE);
+                    }
+                });
+            } catch (Exception ignored) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || !showingHistory || historyView != view
+                            || view.getParent() != content) return;
+                    historyLoading = false;
+                    showHistoryStatus(view, getString(R.string.call_history_load_error),
+                            "", false, true);
+                });
+            }
+        });
+    }
+
+    private void showHistoryStatus(View view, String title, String message,
+                                   boolean loading, boolean retry) {
+        ((ProgressBar) view.findViewById(R.id.history_progress))
+                .setVisibility(loading ? View.VISIBLE : View.GONE);
+        ((TextView) view.findViewById(R.id.history_status_title)).setText(title);
+        TextView messageView = view.findViewById(R.id.history_status_message);
+        messageView.setText(message);
+        messageView.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        view.findViewById(R.id.history_retry).setVisibility(retry ? View.VISIBLE : View.GONE);
+        view.findViewById(R.id.history_status_panel).setVisibility(View.VISIBLE);
+    }
+
+    private void showOtherApps() {
+        View contentView = LayoutInflater.from(this).inflate(R.layout.dialog_other_apps, null, false);
+        ProgressBar progress = contentView.findViewById(R.id.other_apps_progress);
+        TextView status = contentView.findViewById(R.id.other_apps_status);
+        ListView list = contentView.findViewById(R.id.other_apps_list);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.other_apps_from_developer)
+                .setView(contentView)
+                .setNegativeButton(R.string.close, null)
+                .create();
+        otherAppsDialog = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (otherAppsDialog == dialog) otherAppsDialog = null;
+        });
+        dialog.show();
+
+        executor.execute(() -> {
+            try {
+                java.util.List<AppItem> apps = new DirectoryClient().loadApps(15);
+                runOnUiThread(() -> {
+                    if (isFinishing() || otherAppsDialog != dialog || !dialog.isShowing()) return;
+                    progress.setVisibility(View.GONE);
+                    if (apps.isEmpty()) {
+                        status.setText(R.string.other_apps_empty);
+                        return;
+                    }
+                    status.setVisibility(View.GONE);
+                    list.setAdapter(new OtherAppAdapter(this, apps, appIconLoader));
+                    list.setOnItemClickListener((parent, itemView, position, id) -> {
+                        AppItem app = apps.get(position);
+                        if (app.url.isEmpty()) return;
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(app.url)));
+                        } catch (ActivityNotFoundException error) {
+                            Toast.makeText(this, R.string.no_browser_app, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    list.setVisibility(View.VISIBLE);
+                });
+            } catch (Exception ignored) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || otherAppsDialog != dialog || !dialog.isShowing()) return;
+                    progress.setVisibility(View.GONE);
+                    status.setText(R.string.other_apps_error);
+                });
+            }
+        });
+    }
+
+    private String googlePlayUrl() {
+        return "https://play.google.com/store/apps/details?id=" + getPackageName();
+    }
+
+    private void shareApp() {
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_TEXT, googlePlayUrl());
+        try {
+            startActivity(Intent.createChooser(share, getString(R.string.share_app)));
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, R.string.share_app_unavailable, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openStoreRating() {
+        String packageId = getPackageName();
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("market://details?id=" + packageId)));
+        } catch (ActivityNotFoundException storeUnavailable) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(googlePlayUrl())));
+            } catch (ActivityNotFoundException browserUnavailable) {
+                Toast.makeText(this, R.string.store_unavailable, Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void requestExportAllContacts() {
@@ -811,12 +1849,18 @@ public final class MainActivity extends Activity {
     }
 
     private void showUserDetail(User user) {
+        showUserDetail(user, false);
+    }
+
+    private void showUserDetail(User user, boolean fromSearchResults) {
         if (user.id <= 0) {
             Toast.makeText(this, R.string.missing_user_id, Toast.LENGTH_LONG).show();
             return;
         }
         activeDetailUserId = user.id;
         detailFromMyContacts = false;
+        detailFromSearchResults = fromSearchResults;
+        showingSearchResults = false;
         showingMyContacts = false;
         setTopHeaderVisible(false);
         select(navDirectory);
@@ -824,10 +1868,16 @@ public final class MainActivity extends Activity {
         view.setTag(user.id);
         ((TextView) view.findViewById(R.id.detail_name)).setText(user.name);
         ((TextView) view.findViewById(R.id.detail_phone)).setText(user.phone);
-        view.findViewById(R.id.detail_back).setOnClickListener(v -> showDirectory());
+        ((ImageView) view.findViewById(R.id.detail_source_icon)).setImageResource(R.drawable.ic_source_phone_directory);
+        ((TextView) view.findViewById(R.id.detail_source_label)).setText(R.string.phone_directory);
+        view.findViewById(R.id.detail_back).setOnClickListener(v -> {
+            if (fromSearchResults) showSearchResultsAgain();
+            else showDirectory();
+        });
         view.findViewById(R.id.detail_share).setOnClickListener(v -> shareContact(view));
         view.findViewById(R.id.detail_export_vcard).setOnClickListener(v -> exportVCard(view));
         bindEmailAction(view);
+        bindSmsAction(view, user.phone);
         View call = view.findViewById(R.id.detail_call);
         call.setVisibility(user.phone.isEmpty() ? View.GONE : View.VISIBLE);
         call.setOnClickListener(v -> showCall(user, true));
@@ -901,6 +1951,7 @@ public final class MainActivity extends Activity {
                     ? ((TextView) view.findViewById(R.id.detail_name)).getText().toString()
                     : name;
             call.setOnClickListener(v -> showCall(new User(detail.id, contactName, phone, ""), true));
+            bindSmsAction(view, phone);
         }
 
         LinearLayout fields = view.findViewById(R.id.detail_fields);
@@ -1024,6 +2075,27 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void bindSmsAction(View detailView, String phone) {
+        View sms = detailView.findViewById(R.id.detail_sms);
+        String number = phone == null ? "" : phone.trim();
+        sms.setVisibility(number.isEmpty() ? View.GONE : View.VISIBLE);
+        sms.setOnClickListener(v -> openSmsComposer(number));
+    }
+
+    private void openSmsComposer(String phone) {
+        String number = phone == null ? "" : phone.trim();
+        if (number.isEmpty()) {
+            Toast.makeText(this, R.string.enter_number, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null));
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, R.string.no_sms_app, Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void updateEmailAction(View detailView) {
         String email = firstEmail(detailFieldValue(detailView, "email"));
         boolean hasEmail = !email.isEmpty();
@@ -1113,25 +2185,36 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (activeDetailUserId > 0 && detailFromMyContacts) showMyContacts();
+        if (activeDetailUserId > 0 && detailFromSearchResults) showSearchResultsAgain();
+        else if (activeDetailUserId > 0 && detailFromMyContacts) showMyContacts();
         else if (activeDetailUserId > 0) showDirectory();
+        else if (showingSearchResults) leaveSearchResults();
         else super.onBackPressed();
     }
 
     private void select(View selected) {
+        if (selected != navHistory) showingHistory = false;
         int active = getColor(R.color.navy);
         int inactive = getColor(R.color.text_secondary);
         navDirectoryLabel.setTextColor(navDirectory == selected ? active : inactive);
         navMyContactsLabel.setTextColor(navMyContacts == selected ? active : inactive);
         navCallLabel.setTextColor(navCall == selected ? active : inactive);
+        navHistoryLabel.setTextColor(navHistory == selected ? active : inactive);
         navMenuLabel.setTextColor(navMenu == selected ? active : inactive);
         navDirectory.setAlpha(navDirectory == selected ? 1f : .68f);
         navMyContacts.setAlpha(navMyContacts == selected ? 1f : .68f);
         navCall.setAlpha(navCall == selected ? 1f : .68f);
+        navHistory.setAlpha(navHistory == selected ? 1f : .68f);
         navMenu.setAlpha(navMenu == selected ? 1f : .68f);
     }
 
     @Override protected void onDestroy() {
+        if (addContactDialog != null && addContactDialog.isShowing()) addContactDialog.dismiss();
+        if (editContactDialog != null && editContactDialog.isShowing()) editContactDialog.dismiss();
+        if (otherAppsDialog != null && otherAppsDialog.isShowing()) otherAppsDialog.dismiss();
+        callLookupGeneration++;
+        if (pendingCallLookup != null) callLookupHandler.removeCallbacks(pendingCallLookup);
+        if (callLookupTask != null) callLookupTask.cancel(true);
         if (contactsObserverHandler != null) {
             contactsObserverHandler.removeCallbacks(refreshChangedContacts);
         }
@@ -1140,6 +2223,7 @@ public final class MainActivity extends Activity {
         }
         executor.shutdownNow();
         avatarLoader.shutdown();
+        appIconLoader.shutdown();
         super.onDestroy();
     }
 }

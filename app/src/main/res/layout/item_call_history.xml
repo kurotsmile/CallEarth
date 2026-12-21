@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="?android:attr/selectableItemBackground" android:clickable="true"
+    android:descendantFocusability="blocksDescendants" android:focusable="true"
+    android:gravity="center_vertical" android:minHeight="82dp" android:orientation="horizontal"
+    android:paddingStart="4dp" android:paddingEnd="4dp">
+
+    <TextView android:id="@+id/history_type_icon" android:layout_width="46dp"
+        android:layout_height="46dp" android:background="@drawable/bg_avatar" android:gravity="center"
+        android:textColor="@color/navy" android:textSize="23sp" android:textStyle="bold" />
+
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/history_name" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1"
+            android:textColor="@color/text_primary" android:textSize="16sp" android:textStyle="bold" />
+        <TextView android:id="@+id/history_number" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end"
+            android:maxLines="1" android:textColor="@color/text_secondary" android:textSize="14sp" />
+        <TextView android:id="@+id/history_detail" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="3dp" android:ellipsize="end"
+            android:maxLines="1" android:textColor="@color/text_secondary" android:textSize="12sp" />
+    </LinearLayout>
+
+    <ImageButton android:id="@+id/history_delete" android:layout_width="48dp"
+        android:layout_height="48dp" android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/delete_history_title" android:focusable="false"
+        android:padding="12dp" android:scaleType="fitCenter"
+        android:src="@drawable/ic_delete_contact" android:tint="#B3261E" />
+
+    <ImageButton android:id="@+id/history_dial" android:layout_width="48dp"
+        android:layout_height="48dp" android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/call" android:focusable="false"
+        android:src="@drawable/ic_call_detail" android:tint="@color/navy" />
+</LinearLayout>

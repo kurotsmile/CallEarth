@@ -3,13 +3,14 @@
 ## Project identity
 
 - This repository is an Android application named **CallEarth**.
-- Package/application ID: `com.carrot28.callearth`.
+- Canonical package, namespace, and application ID: `com.carrot28.callearth`.
+- Keep both `namespace` and `applicationId` in `app/build.gradle.kts` set to `com.carrot28.callearth` for every build. Do not rename the Java package or publish/build the app under another ID unless the user explicitly requests a migration.
 - Product scope: a worldwide phone directory and calling companion. The directory may contain phone numbers belonging to people in any country, so all phone numbers, names, scripts, country codes, and right-to-left text must be treated as international data.
 - Never assume Vietnamese-only phone formats. Preserve leading `+`, country codes, Unicode names, and server-provided formatting.
 
 ## Product structure
 
-- The primary tabs are `Phone directory`, `My Contacts`, `Call`, and `Menu`.
+- The primary tabs are `Phone directory`, `My Contacts`, `Call`, `History`, and `Menu`.
 - The directory source is the JSON endpoint `https://admin.carrot28.com/api_CallEarth.php`, implemented at `/Volumes/htdocs/CarrotAdmin/api_CallEarth.php`.
 - When the CallEarth contact/user response changes, update and verify both the Android client and the CarrotAdmin endpoint. Do not point the app back to the authenticated admin HTML page or hard-code usernames, passwords, cookies, API keys, or personal data.
 - Keep the API split into `?action=list` and `?action=detail&id=<user_id>`. The list response must stay minimal (`id`, `name`, `phone`, and `country`) for fast directory loading. Detail may follow the current `users` schema, but the server and Android client must always remove any field whose name contains `password`.

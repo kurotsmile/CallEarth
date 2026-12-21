@@ -1,0 +1,8 @@
+<resources>
+    <dimen name="actions_gap">10dp</dimen>
+    <dimen name="actions_top">8dp</dimen>
+    <dimen name="actions_bottom">12dp</dimen>
+    <dimen name="call_size">68dp</dimen>
+    <dimen name="delete_size">64dp</dimen>
+    <dimen name="call_padding">18dp</dimen>
+</resources>

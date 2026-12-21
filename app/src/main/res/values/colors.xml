@@ -11,4 +11,5 @@
     <color name="text_primary">#0A2A5E</color>
     <color name="text_secondary">#5B7390</color>
     <color name="divider">#D7E9F6</color>
+    <color name="contact_match">#D32F2F</color>
 </resources>

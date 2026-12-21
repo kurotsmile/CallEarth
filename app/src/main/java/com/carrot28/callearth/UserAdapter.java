@@ -10,10 +10,18 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.text.Collator;
 
 final class UserAdapter extends BaseAdapter {
+    static final int SORT_DEFAULT = 0;
+    static final int SORT_NAME_ASCENDING = 1;
+    static final int SORT_NAME_DESCENDING = 2;
+    static final int SORT_PHONE_ASCENDING = 3;
+    static final int SORT_PHONE_DESCENDING = 4;
+
     interface ContactClickListener { void onContactClick(User user); }
     interface DialListener { void onDial(User user); }
 
@@ -23,7 +31,9 @@ final class UserAdapter extends BaseAdapter {
     private final DialListener dialListener;
     private final List<User> allUsers = new ArrayList<>();
     private final List<User> visibleUsers = new ArrayList<>();
+    private final Collator collator = Collator.getInstance(Locale.ROOT);
     private String lastQuery = "";
+    private int sortMode = SORT_DEFAULT;
 
     UserAdapter(Context context, ContactClickListener contactClickListener, DialListener dialListener) {
         this(context, null, contactClickListener, dialListener);
@@ -35,6 +45,7 @@ final class UserAdapter extends BaseAdapter {
         this.avatarLoader = avatarLoader;
         this.contactClickListener = contactClickListener;
         this.dialListener = dialListener;
+        collator.setStrength(Collator.PRIMARY);
     }
 
     void setUsers(List<User> users) {
@@ -54,8 +65,48 @@ final class UserAdapter extends BaseAdapter {
         visibleUsers.clear();
         lastQuery = query == null ? "" : query;
         String normalized = lastQuery.trim().toLowerCase(Locale.ROOT);
-        for (User user : allUsers) if (normalized.isEmpty() || user.searchableText().contains(normalized)) visibleUsers.add(user);
+        for (User user : allUsers) {
+            boolean queryMatches = normalized.isEmpty() || user.searchableText().contains(normalized);
+            if (queryMatches) visibleUsers.add(user);
+        }
+        sortVisibleUsers();
         notifyDataSetChanged();
+    }
+
+    void setSortMode(int mode) {
+        sortMode = mode;
+        filter(lastQuery);
+    }
+
+    private void sortVisibleUsers() {
+        if (sortMode == SORT_DEFAULT) return;
+        Collections.sort(visibleUsers, (left, right) -> {
+            int compared;
+            switch (sortMode) {
+                case SORT_NAME_ASCENDING:
+                    return compareText(left.name, right.name, false);
+                case SORT_NAME_DESCENDING:
+                    return compareText(left.name, right.name, true);
+                case SORT_PHONE_ASCENDING:
+                    compared = compareText(left.phone, right.phone, false);
+                    break;
+                case SORT_PHONE_DESCENDING:
+                    compared = compareText(left.phone, right.phone, true);
+                    break;
+                default:
+                    return 0;
+            }
+            return compared != 0 ? compared : compareText(left.name, right.name, false);
+        });
+    }
+
+    private int compareText(String left, String right, boolean descending) {
+        boolean leftEmpty = left == null || left.isEmpty();
+        boolean rightEmpty = right == null || right.isEmpty();
+        if (leftEmpty != rightEmpty) return leftEmpty ? 1 : -1;
+        if (leftEmpty) return 0;
+        int compared = collator.compare(left, right);
+        return descending ? -compared : compared;
     }
 
     @Override public int getCount() { return visibleUsers.size(); }

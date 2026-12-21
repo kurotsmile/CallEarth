@@ -42,10 +42,57 @@ final class DirectoryClient {
         }
     }
 
-    Result load(int page, int limit) throws IOException {
+    static final class Country {
+        final long id;
+        final String name;
+
+        final String iconUrl;
+        final String language;
+        final String region;
+
+        Country(long id, String name, String iconUrl) {
+            this(id, name, iconUrl, "", "");
+        }
+
+        Country(long id, String name, String iconUrl, String language, String region) {
+            this.language = language;
+            this.region = region;
+            this.id = id;
+            this.name = name;
+            this.iconUrl = iconUrl;
+        }
+    }
+
+    List<Country> loadCountries() throws IOException {
+        HttpURLConnection connection = open(DIRECTORY_URL + "?action=countries");
+        try {
+            int status = connection.getResponseCode();
+            if (status != 200) throw new IOException("HTTP " + status);
+            JSONObject root = new JSONObject(read(connection.getInputStream()));
+            if (!root.optBoolean("ok")) throw new IOException("Invalid country response");
+            JSONArray rows = root.getJSONArray("countries");
+            List<Country> countries = new ArrayList<>();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.getJSONObject(i);
+                long id = row.getLong("id");
+                String name = first(row, "name");
+                if (id > 0 && !name.isEmpty()) countries.add(new Country(id, name, first(row, "icon").trim(),
+                        first(row, "lang_key").trim(), first(row, "lang_country").trim()));
+            }
+            if (countries.isEmpty()) throw new IOException("Empty country list");
+            return countries;
+        } catch (org.json.JSONException error) {
+            throw new IOException("Invalid country JSON", error);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    Result load(int page, int limit, long countryId) throws IOException {
         int safePage = Math.max(1, page);
         int safeLimit = Math.max(1, Math.min(100, limit));
-        HttpURLConnection connection = open(DIRECTORY_URL + "?action=list&page=" + safePage + "&limit=" + safeLimit);
+        HttpURLConnection connection = open(DIRECTORY_URL + "?action=list&page=" + safePage + "&limit=" + safeLimit
+                + (countryId > 0 ? "&country_id=" + countryId : ""));
         int status = connection.getResponseCode();
         InputStream stream = status >= 200 && status < 400 ? connection.getInputStream() : connection.getErrorStream();
         String body = read(stream);
@@ -110,6 +157,113 @@ final class DirectoryClient {
         if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
         List<User> matches = parseJson(body);
         return matches.isEmpty() ? null : matches.get(0);
+    }
+
+    User findSimilarByPhone(String phone) throws IOException {
+        String value = phone == null ? "" : phone.trim();
+        if (value.isEmpty()) return null;
+        String url = DIRECTORY_URL + "?action=list&page=1&limit=1&phone_like="
+                + URLEncoder.encode(value, StandardCharsets.UTF_8.name());
+        HttpURLConnection connection = open(url);
+        int status = connection.getResponseCode();
+        InputStream stream = status >= 200 && status < 400
+                ? connection.getInputStream() : connection.getErrorStream();
+        String body = read(stream);
+        connection.disconnect();
+        if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+        List<User> matches = parseJson(body);
+        return matches.isEmpty() ? null : matches.get(0);
+    }
+
+    enum Submission { PENDING, DUPLICATE_EMAIL, DUPLICATE_PHONE, DUPLICATE_BOTH, INVALID_EMAIL, INVALID_PHONE, INVALID_COUNTRY }
+
+    Submission addDraftContact(String name, String phone, String email, long countryId) throws IOException {
+        HttpURLConnection connection = open(DIRECTORY_URL + "?action=add");
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("name", name);
+            payload.put("email", email);
+            if (countryId > 0) payload.put("country_id", countryId);
+            payload.put("phone", phone);
+        } catch (org.json.JSONException error) {
+            throw new IOException("Could not create contact request", error);
+        }
+        byte[] bodyBytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+        connection.setFixedLengthStreamingMode(bodyBytes.length);
+        try (java.io.OutputStream output = connection.getOutputStream()) {
+            output.write(bodyBytes);
+        }
+        int status = connection.getResponseCode();
+        InputStream stream = status >= 200 && status < 400
+                ? connection.getInputStream() : connection.getErrorStream();
+        String body = read(stream);
+        connection.disconnect();
+        try {
+            JSONObject root = new JSONObject(body);
+            if (status == 201 && root.optBoolean("ok") && "pending".equals(root.optString("status"))) {
+                return Submission.PENDING;
+            }
+            switch (root.optString("code")) {
+                case "duplicate_email": return Submission.DUPLICATE_EMAIL;
+                case "duplicate_phone": return Submission.DUPLICATE_PHONE;
+                case "duplicate_both": return Submission.DUPLICATE_BOTH;
+                case "invalid_country": return Submission.INVALID_COUNTRY;
+                case "invalid_email": return Submission.INVALID_EMAIL;
+                case "invalid_phone": return Submission.INVALID_PHONE;
+                default: throw new IOException("Contact submission failed: HTTP " + status);
+            }
+        } catch (org.json.JSONException invalidJson) {
+            throw new IOException("Invalid add contact response", invalidJson);
+        }
+    }
+
+    List<AppItem> loadApps(int limit) throws IOException {
+        int safeLimit = Math.max(1, Math.min(15, limit));
+        HttpURLConnection connection = open(DIRECTORY_URL + "?action=apps&limit=" + safeLimit);
+        int status = connection.getResponseCode();
+        InputStream stream = status >= 200 && status < 400
+                ? connection.getInputStream() : connection.getErrorStream();
+        String body = read(stream);
+        connection.disconnect();
+        if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+        List<AppItem> apps = new ArrayList<>();
+        try {
+            JSONObject root = new JSONObject(body);
+            if (!root.optBoolean("ok", false)) throw new IOException("Invalid apps response");
+            JSONArray items = root.optJSONArray("apps");
+            if (items == null) return apps;
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) continue;
+                String id = item.optString("id", "").trim();
+                if (id.isEmpty()) continue;
+                apps.add(new AppItem(id, item.optString("title", id),
+                        item.optString("description", ""), item.optString("icon", ""),
+                        item.optString("type", ""), item.optString("url", "")));
+            }
+            return apps;
+        } catch (org.json.JSONException invalidJson) {
+            throw new IOException("Invalid apps JSON", invalidJson);
+        }
+    }
+
+    List<User> search(String query, int limit) throws IOException {
+        String value = query == null ? "" : query.trim();
+        if (value.isEmpty()) return new ArrayList<>();
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        String url = DIRECTORY_URL + "?action=list&page=1&limit=" + safeLimit + "&q="
+                + URLEncoder.encode(value, StandardCharsets.UTF_8.name());
+        HttpURLConnection connection = open(url);
+        int status = connection.getResponseCode();
+        InputStream stream = status >= 200 && status < 400
+                ? connection.getInputStream() : connection.getErrorStream();
+        String body = read(stream);
+        connection.disconnect();
+        if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+        return parseJson(body);
     }
 
     private static HttpURLConnection open(String url) throws IOException {
