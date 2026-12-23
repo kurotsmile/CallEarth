@@ -76,6 +76,10 @@ public final class MainActivity extends Activity {
     private EditText directorySearch;
     private UserAdapter userAdapter;
     private UserAdapter myContactsAdapter;
+    private android.content.SharedPreferences categories;
+    private final java.util.List<User> localContacts = new java.util.ArrayList<>();
+    private Spinner categoryFilter;
+    private ArrayAdapter<String> categoryOptions;
     private View directoryView;
     private View directoryLoadingFooter;
     private View myContactsView;
@@ -94,9 +98,11 @@ public final class MainActivity extends Activity {
     private boolean showingMyContacts;
     private boolean detailFromMyContacts;
     private UserDetailCache detailCache;
+    private ContactAds ads;
     private AvatarLoader avatarLoader;
     private AppIconLoader appIconLoader;
     private long activeDetailUserId = -1;
+    private android.window.OnBackInvokedCallback detailOrSearchBack;
     private String pendingDialNumber;
 
     private static final class DialState {
@@ -167,6 +173,7 @@ public final class MainActivity extends Activity {
         topHeader = findViewById(R.id.top_header);
         directorySearch = findViewById(R.id.search);
         navDirectory = findViewById(R.id.nav_directory);
+        categories = getSharedPreferences("contact_categories", MODE_PRIVATE);
         navMyContacts = findViewById(R.id.nav_my_contacts);
         navCall = findViewById(R.id.nav_call);
         navHistory = findViewById(R.id.nav_history);
@@ -179,6 +186,7 @@ public final class MainActivity extends Activity {
         findViewById(R.id.add_contact).setOnClickListener(v -> addContact(""));
         findViewById(R.id.submit_search).setOnClickListener(v -> submitContactSearch());
         callLookupHandler = new Handler(Looper.getMainLooper());
+        ads = new ContactAds(this);
         detailCache = new UserDetailCache(this);
         avatarLoader = new AvatarLoader();
         appIconLoader = new AppIconLoader();
@@ -340,6 +348,53 @@ public final class MainActivity extends Activity {
     private void setupMyContacts() {
         myContactsView = LayoutInflater.from(this).inflate(R.layout.view_directory, content, false);
         myContactsAdapter = new UserAdapter(this, this::showLocalContactDetail, user -> showCall(user, false));
+        myContactsAdapter.setMenuListener(user -> new AlertDialog.Builder(this)
+                .setTitle(user.name)
+                .setItems(new String[]{getString(R.string.move_category), getString(R.string.copy_category),
+                        getString(R.string.call),
+                        getString(R.string.sms), getString(R.string.user_details)}, (dialog, index) -> {
+                    switch (index) {
+                        case 0: moveCategory(user); break;
+                        case 1: chooseCategory(user, true, null); break;
+                        case 2: showCall(user, false); break;
+                        case 3: openSmsComposer(user.phone); break;
+                        case 4: showLocalContactDetail(user); break;
+                    }
+                }).show());
+        myContactsView.findViewById(R.id.category_bar).setVisibility(View.VISIBLE);
+        categoryFilter = myContactsView.findViewById(R.id.category_filter);
+        categoryOptions = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item);
+        categoryOptions.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        categoryOptions.add(getString(R.string.category_all));
+        categoryOptions.addAll(categoryNames());
+        categoryFilter.setAdapter(categoryOptions);
+        View actions = myContactsView.findViewById(R.id.category_actions);
+        actions.setOnClickListener(v -> {
+            if (categoryFilter.getSelectedItemPosition() <= 0) return;
+            String selected = (String) categoryFilter.getSelectedItem();
+            new AlertDialog.Builder(this).setTitle(selected)
+                    .setItems(new String[]{getString(R.string.rename_category), getString(R.string.delete_category)},
+                            (dialog, index) -> {
+                                if (index == 0) {
+                                    editCategory(selected, null);
+                                } else {
+                                    new AlertDialog.Builder(this).setTitle(R.string.delete_category)
+                                            .setMessage(getString(R.string.delete_category_message, selected))
+                                            .setNegativeButton(R.string.cancel, null)
+                                            .setPositiveButton(R.string.delete_category,
+                                                    (confirm, which) -> updateCategory(selected, null))
+                                            .show();
+                                }
+                            }).show();
+        });
+        categoryFilter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                actions.setVisibility(position > 0 ? View.VISIBLE : View.GONE);
+                filterMyContacts();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        myContactsView.findViewById(R.id.add_category).setOnClickListener(v -> editCategory(null, null));
         ListView list = myContactsView.findViewById(R.id.user_list);
         list.setAdapter(myContactsAdapter);
         myContactsView.findViewById(R.id.retry).setOnClickListener(v -> {
@@ -349,6 +404,166 @@ public final class MainActivity extends Activity {
                 requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQUEST_CONTACTS_PERMISSION);
             }
         });
+    }
+
+    private java.util.List<String> categoryNames() {
+        java.util.List<String> names = new java.util.ArrayList<>(
+                categories.getStringSet("names", java.util.Collections.emptySet()));
+        java.util.Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
+        return names;
+    }
+
+    private void filterMyContacts() {
+        if (!myContactsLoaded || myContactsLoading || categoryFilter == null) return;
+        boolean all = categoryFilter.getSelectedItemPosition() <= 0;
+        String selected = (String) categoryFilter.getSelectedItem();
+        java.util.List<User> visible = new java.util.ArrayList<>();
+        for (User user : localContacts) {
+            if (all || contactCategories(user.id).contains(selected)) visible.add(user);
+        }
+        myContactsAdapter.setUsers(visible);
+        if (visible.isEmpty()) {
+            showStatus(myContactsView, getString(all ? R.string.empty_my_contacts : R.string.category_empty),
+                    all ? "" : getString(R.string.category_empty_hint), false, false);
+        } else {
+            myContactsView.findViewById(R.id.status_panel).setVisibility(View.GONE);
+        }
+    }
+
+    private void updateCategory(String previous, String replacement) {
+        Set<String> names = new HashSet<>(categoryNames());
+        android.content.SharedPreferences.Editor editor = categories.edit();
+        if (previous != null) {
+            if (!names.remove(previous)) return;
+            // Update every saved membership, including contacts outside the current filter.
+            for (Map.Entry<String, ?> entry : categories.getAll().entrySet()) {
+                String key = entry.getKey();
+                if (key.startsWith("contact_") && previous.equals(entry.getValue())) {
+                    if (replacement == null) editor.remove(key);
+                    else editor.putString(key, replacement);
+                } else if (key.startsWith("memberships_")) {
+                    Set<String> saved = categories.getStringSet(key, java.util.Collections.emptySet());
+                    if (!saved.contains(previous)) continue;
+                    Set<String> updated = new HashSet<>(saved);
+                    updated.remove(previous);
+                    if (replacement != null) updated.add(replacement);
+                    if (updated.isEmpty()) editor.remove(key);
+                    else editor.putStringSet(key, updated);
+                }
+            }
+        }
+        if (replacement != null) names.add(replacement);
+        editor.putStringSet("names", names).apply();
+        if (categoryOptions == null) return;
+
+        String selected = previous == null ? (String) categoryFilter.getSelectedItem() : replacement;
+        categoryOptions.setNotifyOnChange(false);
+        categoryOptions.clear();
+        categoryOptions.add(getString(R.string.category_all));
+        categoryOptions.addAll(categoryNames());
+        categoryOptions.notifyDataSetChanged();
+        categoryFilter.setSelection(selected == null ? 0 : Math.max(0, categoryOptions.getPosition(selected)));
+        filterMyContacts();
+    }
+
+    private void editCategory(String previous, CategoryCreated callback) {
+        EditText input = new EditText(this);
+        input.setHint(R.string.category_name);
+        input.setSingleLine();
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+        android.widget.FrameLayout field = new android.widget.FrameLayout(this);
+        field.setPadding(dp(24), dp(12), dp(24), 0);
+        field.addView(input);
+        if (previous != null) {
+            input.setText(previous);
+            input.selectAll();
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(previous == null ? R.string.add_category : R.string.rename_category)
+                .setView(field)
+                .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.done, null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = input.getText().toString().trim();
+            java.util.List<String> names = categoryNames();
+            if (previous != null) names.remove(previous);
+            if (name.isEmpty() || name.equalsIgnoreCase(getString(R.string.category_all))
+                    || name.equalsIgnoreCase(getString(R.string.category_none))
+                    || name.equalsIgnoreCase(getString(R.string.add_category))
+                    || java.util.Collections.binarySearch(names, name, String.CASE_INSENSITIVE_ORDER) >= 0) {
+                input.setError(getString(R.string.category_duplicate));
+                return;
+            }
+            if (!name.equals(previous)) updateCategory(previous, name);
+            dialog.dismiss();
+            if (callback != null) callback.onCreated(name);
+        }));
+        dialog.show();
+    }
+
+    private interface CategoryCreated { void onCreated(String name); }
+
+    private Set<String> contactCategories(long id) {
+        Set<String> saved = categories.getStringSet("memberships_" + id, null);
+        if (saved != null) return saved;
+        // Read the previous single-category format until this contact is updated.
+        String previous = categories.getString("contact_" + id, null);
+        return previous == null ? java.util.Collections.emptySet() : java.util.Collections.singleton(previous);
+    }
+
+    private void moveCategory(User user) {
+        Set<String> current = contactCategories(user.id);
+        if (current.size() <= 1) {
+            chooseCategory(user, false, current.isEmpty() ? null : current.iterator().next());
+            return;
+        }
+        java.util.List<String> sources = categoryNames();
+        sources.retainAll(current);
+        new AlertDialog.Builder(this).setTitle(R.string.category_source)
+                .setItems(sources.toArray(new String[0]), (dialog, index) ->
+                        chooseCategory(user, false, sources.get(index)))
+                .setNegativeButton(R.string.cancel, null).show();
+    }
+
+    private void chooseCategory(User user, boolean copy, String source) {
+        java.util.List<String> names = categoryNames();
+        Set<String> current = contactCategories(user.id);
+        if (copy) names.removeAll(current);
+        int destinationCount = names.size();
+        if (source != null) names.add(getString(R.string.category_remove, source));
+        names.add(getString(R.string.add_category));
+
+        AlertDialog.Builder picker = new AlertDialog.Builder(this)
+                .setNegativeButton(R.string.cancel, null);
+        if (copy) {
+            picker.setTitle(getString(destinationCount == 0 ? R.string.copy_category_new
+                    : R.string.copy_category_hint, user.name));
+        } else {
+            picker.setTitle(R.string.move_category);
+        }
+        android.content.DialogInterface.OnClickListener select = (dialog, index) -> {
+            dialog.dismiss();
+            if (index == names.size() - 1) {
+                editCategory(null, name -> assignCategory(user, source, name, copy));
+            } else {
+                assignCategory(user, source, index < destinationCount ? names.get(index) : null, copy);
+            }
+        };
+        String[] items = names.toArray(new String[0]);
+        if (copy) picker.setItems(items, select);
+        else picker.setSingleChoiceItems(items, names.indexOf(source), select);
+        picker.show();
+    }
+
+    private void assignCategory(User user, String source, String destination, boolean copy) {
+        Set<String> updated = new HashSet<>(contactCategories(user.id));
+        if (source != null) updated.remove(source);
+        if (destination != null) updated.add(destination);
+        categories.edit().remove("contact_" + user.id)
+                .putStringSet("memberships_" + user.id, updated).apply();
+        filterMyContacts();
+        String message = copy ? getString(R.string.category_copied, user.name, destination)
+                : getString(R.string.category_moved, user.name);
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
     private void loadMyContacts() {
@@ -362,12 +577,9 @@ public final class MainActivity extends Activity {
                     if (isFinishing()) return;
                     myContactsLoading = false;
                     myContactsLoaded = true;
-                    myContactsAdapter.setUsers(contacts);
-                    if (contacts.isEmpty()) {
-                        showStatus(myContactsView, getString(R.string.empty_my_contacts), "", false, false);
-                    } else {
-                        myContactsView.findViewById(R.id.status_panel).setVisibility(View.GONE);
-                    }
+                    localContacts.clear();
+                    localContacts.addAll(contacts);
+                    filterMyContacts();
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
@@ -405,6 +617,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (content.findViewById(R.id.phone_input) == null) ads.start();
         if (content.findViewById(R.id.default_phone_status) != null) updateDefaultPhoneUi(content);
         observeSystemContacts();
         if (!myContactsLoaded && showingMyContacts && myContactsView != null
@@ -441,14 +654,14 @@ public final class MainActivity extends Activity {
         ((TextView) view.findViewById(R.id.detail_phone)).setText(user.phone);
         ((ImageView) view.findViewById(R.id.detail_source_icon)).setImageResource(R.drawable.ic_source_my_contacts);
         ((TextView) view.findViewById(R.id.detail_source_label)).setText(R.string.my_contacts);
-        view.findViewById(R.id.detail_back).setOnClickListener(v -> {
-            if (fromSearchResults) showSearchResultsAgain();
-            else showMyContacts();
-        });
+        view.findViewById(R.id.detail_back).setOnClickListener(v -> leaveDetail());
         view.findViewById(R.id.detail_share).setOnClickListener(v -> shareContact(view));
         view.findViewById(R.id.detail_export_vcard).setOnClickListener(v -> exportVCard(view));
         bindEmailAction(view);
         bindSmsAction(view, user.phone);
+        view.findViewById(R.id.detail_category_row).setVisibility(View.VISIBLE);
+        view.findViewById(R.id.detail_move_category).setOnClickListener(v -> moveCategory(user));
+        view.findViewById(R.id.detail_copy_category).setOnClickListener(v -> chooseCategory(user, true, null));
         View delete = view.findViewById(R.id.detail_delete_contact);
         delete.setVisibility(View.VISIBLE);
         delete.setOnClickListener(v -> confirmDeleteLocalContact(user));
@@ -527,6 +740,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing()) return;
                 if (deletedRows > 0) {
+                    categories.edit().remove("contact_" + contactId).remove("memberships_" + contactId).apply();
                     myContactsLoaded = false;
                     Toast.makeText(this, R.string.contact_deleted, Toast.LENGTH_SHORT).show();
                     showMyContacts();
@@ -1569,6 +1783,7 @@ public final class MainActivity extends Activity {
         setTopHeaderVisible(false);
         select(navMenu);
         View view = LayoutInflater.from(this).inflate(R.layout.view_menu, content, false);
+        ads.bindPrivacy(view.findViewById(R.id.menu_ad_privacy));
         view.findViewById(R.id.menu_import_contact).setOnClickListener(v -> chooseVCardToImport());
         view.findViewById(R.id.menu_export_all_contacts).setOnClickListener(v -> requestExportAllContacts());
         view.findViewById(R.id.menu_default_phone).setOnClickListener(v -> requestDefaultDialerRole());
@@ -1846,6 +2061,20 @@ public final class MainActivity extends Activity {
     private void swap(View view) {
         content.removeAllViews();
         content.addView(view);
+        if (Build.VERSION.SDK_INT >= 33) updateBackCallback();
+    }
+
+    @android.annotation.TargetApi(33)
+    private void updateBackCallback() {
+        boolean intercept = activeDetailUserId > 0 || showingSearchResults;
+        if (intercept && detailOrSearchBack == null) {
+            detailOrSearchBack = this::navigateBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, detailOrSearchBack);
+        } else if (!intercept && detailOrSearchBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(detailOrSearchBack);
+            detailOrSearchBack = null;
+        }
     }
 
     private void showUserDetail(User user) {
@@ -1870,10 +2099,7 @@ public final class MainActivity extends Activity {
         ((TextView) view.findViewById(R.id.detail_phone)).setText(user.phone);
         ((ImageView) view.findViewById(R.id.detail_source_icon)).setImageResource(R.drawable.ic_source_phone_directory);
         ((TextView) view.findViewById(R.id.detail_source_label)).setText(R.string.phone_directory);
-        view.findViewById(R.id.detail_back).setOnClickListener(v -> {
-            if (fromSearchResults) showSearchResultsAgain();
-            else showDirectory();
-        });
+        view.findViewById(R.id.detail_back).setOnClickListener(v -> leaveDetail());
         view.findViewById(R.id.detail_share).setOnClickListener(v -> shareContact(view));
         view.findViewById(R.id.detail_export_vcard).setOnClickListener(v -> exportVCard(view));
         bindEmailAction(view);
@@ -2066,12 +2292,15 @@ public final class MainActivity extends Activity {
         detailView.findViewById(R.id.detail_send_email).setOnClickListener(v -> {
             String email = firstEmail(detailFieldValue(detailView, "email"));
             if (email.isEmpty()) return;
-            Intent intent = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null));
-            try {
-                startActivity(intent);
-            } catch (ActivityNotFoundException error) {
-                Toast.makeText(this, R.string.no_email_app, Toast.LENGTH_SHORT).show();
-            }
+            ads.email(() -> {
+                if (detailView.getParent() != content || isFinishing() || isDestroyed()) return;
+                Intent intent = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null));
+                try {
+                    startActivity(intent);
+                } catch (ActivityNotFoundException error) {
+                    Toast.makeText(this, R.string.no_email_app, Toast.LENGTH_SHORT).show();
+                }
+            });
         });
     }
 
@@ -2184,11 +2413,20 @@ public final class MainActivity extends Activity {
         }
     }
 
-    @Override public void onBackPressed() {
-        if (activeDetailUserId > 0 && detailFromSearchResults) showSearchResultsAgain();
-        else if (activeDetailUserId > 0 && detailFromMyContacts) showMyContacts();
-        else if (activeDetailUserId > 0) showDirectory();
+    private void leaveDetail() {
+        if (detailFromSearchResults) showSearchResultsAgain();
+        else if (detailFromMyContacts) showMyContacts();
+        else showDirectory();
+        ads.returnedFromDetail();
+    }
+
+    private void navigateBack() {
+        if (activeDetailUserId > 0) leaveDetail();
         else if (showingSearchResults) leaveSearchResults();
+    }
+
+    @Override public void onBackPressed() {
+        if (activeDetailUserId > 0 || showingSearchResults) navigateBack();
         else super.onBackPressed();
     }
 

@@ -23,4 +23,8 @@
     <ImageButton android:id="@+id/dial" android:layout_width="48dp" android:layout_height="48dp"
         android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/call"
         android:focusable="false" android:src="@android:drawable/ic_menu_call" android:tint="@color/navy" />
+    <ImageButton android:id="@+id/contact_menu" android:layout_width="48dp" android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless" android:visibility="gone"
+        android:focusable="false" android:padding="12dp" android:scaleType="fitCenter"
+        android:src="@drawable/ic_menu_item" android:tint="@color/navy" />
 </LinearLayout>

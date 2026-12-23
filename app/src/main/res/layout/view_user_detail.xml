@@ -88,6 +88,25 @@
                 android:textAllCaps="false" android:textColor="@android:color/white" android:textSize="16sp"
                 android:textStyle="bold" />
 
+            <LinearLayout android:id="@+id/detail_category_row"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp" android:orientation="horizontal" android:visibility="gone">
+                <Button android:id="@+id/detail_move_category" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:minHeight="54dp" android:layout_weight="1"
+                    android:layout_marginEnd="4dp" android:background="@drawable/bg_share_button"
+                    android:drawableStart="@drawable/ic_move_category" android:drawableTint="@android:color/white"
+                    android:drawablePadding="4dp" android:paddingStart="8dp" android:paddingEnd="8dp"
+                    android:text="@string/move_category" android:textAllCaps="false"
+                    android:textColor="@android:color/white" android:textSize="13sp" android:textStyle="bold" />
+                <Button android:id="@+id/detail_copy_category" android:layout_width="0dp"
+                    android:layout_height="match_parent" android:minHeight="54dp" android:layout_weight="1"
+                    android:layout_marginStart="4dp" android:background="@drawable/bg_share_button"
+                    android:drawableStart="@drawable/ic_copy_category" android:drawableTint="@android:color/white"
+                    android:drawablePadding="4dp" android:paddingStart="8dp" android:paddingEnd="8dp"
+                    android:text="@string/copy_category" android:textAllCaps="false"
+                    android:textColor="@android:color/white" android:textSize="13sp" android:textStyle="bold" />
+            </LinearLayout>
+
             <LinearLayout android:id="@+id/detail_edit_contact_row"
                 android:layout_width="match_parent" android:layout_height="54dp"
                 android:layout_marginTop="10dp" android:orientation="horizontal"

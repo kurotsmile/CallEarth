@@ -1,0 +1,4 @@
+ImageGen (built-in)
+Reference: art/app_icon_512.png
+
+Create a wide 2.048:1 landscape Google Play feature graphic. Use the supplied CallEarth icon as brand reference. On the right, a dimensional blue and turquoise Earth with a lime handset hugging its lower left, with three small illustrated portrait medallions of diverse adults linked by thin orbital lines. On the left, typeset exactly “CallEarth” in large bold rounded geometric sans with white Call and lime Earth, followed below by “The world, one call away” in smaller white sans. Full bleed midnight navy to ocean blue background, soft rim lighting, clean polished app branding. Keep all lettering and subjects in the central 80% with ample margins. No other text, badges, device frames or borders.

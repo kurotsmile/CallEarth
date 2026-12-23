@@ -29,6 +29,11 @@ final class UserAdapter extends BaseAdapter {
     private final AvatarLoader avatarLoader;
     private final ContactClickListener contactClickListener;
     private final DialListener dialListener;
+    private ContactClickListener menuListener;
+
+    void setMenuListener(ContactClickListener listener) {
+        menuListener = listener;
+    }
     private final List<User> allUsers = new ArrayList<>();
     private final List<User> visibleUsers = new ArrayList<>();
     private final Collator collator = Collator.getInstance(Locale.ROOT);
@@ -138,6 +143,11 @@ final class UserAdapter extends BaseAdapter {
                 holder.avatar.setVisibility(View.GONE);
             });
         }
+        holder.menu.setVisibility(menuListener == null ? View.GONE : View.VISIBLE);
+        if (menuListener != null) {
+            holder.menu.setContentDescription(parent.getContext().getString(R.string.contact_menu, user.name));
+            holder.menu.setOnClickListener(v -> menuListener.onContactClick(user));
+        }
         holder.dial.setContentDescription(parent.getContext().getString(R.string.dial_person, user.name));
         holder.dial.setEnabled(!user.phone.isEmpty());
         holder.dial.setOnClickListener(v -> dialListener.onDial(user));
@@ -156,13 +166,14 @@ final class UserAdapter extends BaseAdapter {
     private static final class ViewHolder {
         final TextView avatar, name, phone;
         final ImageView avatarImage;
-        final ImageButton dial;
+        final ImageButton dial, menu;
         ViewHolder(View view) {
             avatar = view.findViewById(R.id.avatar);
             avatarImage = view.findViewById(R.id.avatar_image);
             name = view.findViewById(R.id.name);
             phone = view.findViewById(R.id.phone);
             dial = view.findViewById(R.id.dial);
+            menu = view.findViewById(R.id.contact_menu);
         }
     }
 }
